@@ -1,5 +1,5 @@
 import { test } from '../../src/fixtures/merge.fixture';
-import { loginData } from '../../src/data/testData';
+import { loginData } from '../../src/data/testdata';
 
 test('User should be able to login successfully', async ({ loginPage }) => {
 
