@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@playwright/mcp@latest"]
+    },
+    "trello": {
+      "type": "http",
+      "url": "https://mcp.trello.com/v1"
+    }
+  }
+}
