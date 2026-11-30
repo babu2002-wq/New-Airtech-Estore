@@ -43,8 +43,8 @@ jobs:
         run: npx playwright test
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
-          LOGIN_USERNAME: ${{ secrets.LOGIN_USERNAME }}
-          LOGIN_PASSWORD: ${{ secrets.LOGIN_PASSWORD }}
+          TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 
       # 6. Upload HTML report
       - name: Upload Playwright report
