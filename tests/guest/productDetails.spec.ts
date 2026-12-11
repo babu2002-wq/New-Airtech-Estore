@@ -443,8 +443,7 @@ test.describe('Product Details Page', () => {
         test('BUG: first empty review submit from the Reviews tab should show the rating message', async ({
             productDetails,
         }) => {
-            test.fail(true, 'Opened via the tab, the rating message only appears on the second submit');
-
+            
             await productDetails.openInfoTab(/^Reviews/);
 
             await productDetails.submitReviewButton.click();
