@@ -14,6 +14,11 @@ import {
 
 const formatPrice = (value: number) => `$${value.toFixed(2)}`;
 
+// The product page's H1 drops the "Kimya" brand prefix shown in variantData.ts.
+const displayName = (name: string) => name.replace(/^Kimya /, '');
+// The parent SKU shown on the page also drops the "KIMYA-" prefix from variantData.ts.
+const displaySku = (sku: string) => sku.replace(/^KIMYA-/, '');
+
 const products: [string, VariantProduct][] = Object.entries(variantProducts);
 
 test.describe('Variant Product Page', () => {
@@ -27,7 +32,7 @@ test.describe('Variant Product Page', () => {
       }) => {
         await variantProductPage.gotoProduct(product.path);
 
-        await expect(variantProductPage.productName).toHaveText(product.name);
+        await expect(variantProductPage.productName).toHaveText(displayName(product.name));
 
         expect(await variantProductPage.getOptionNames('Color')).toEqual(product.colors);
         expect(await variantProductPage.getOptionNames('Diameter')).toEqual(product.diameters);
@@ -35,12 +40,11 @@ test.describe('Variant Product Page', () => {
 
         const { min, max } = priceRange(product);
 
-        await expect(variantProductPage.price).toHaveText(`${formatPrice(min)}–${formatPrice(max)}`);
-        await expect(variantProductPage.sku).toHaveText(`SKU: ${product.parentSku}`);
+        await expect(variantProductPage.price).toHaveText(`from${formatPrice(min)}– ${formatPrice(max)}`);
+        await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(product.parentSku)}`);
 
         expect(await variantProductPage.getSelection()).toEqual({});
-        await expect(variantProductPage.cartButton).toHaveText('Select Color');
-        await expect(variantProductPage.cartButton).toBeDisabled();
+        await expect(variantProductPage.cartButton).toHaveText('Select color');
       });
 
     }
@@ -60,17 +64,17 @@ test.describe('Variant Product Page', () => {
     }) => {
       const { selection } = knownVariant;
 
+      // The button is no longer HTML-disabled while incomplete; its text is the
+      // only signal of what's still needed (and of whether "Add to cart" is live).
       await variantProductPage.selectOption('Color', selection.Color);
-      await expect(variantProductPage.cartButton).toHaveText('Select Diameter');
-      await expect(variantProductPage.cartButton).toBeDisabled();
+      await expect(variantProductPage.cartButton).toHaveText('Select diameter');
       await expect(variantProductPage.optionGroupLabel('Color')).toHaveAccessibleName(`Color: ${selection.Color}`);
 
       await variantProductPage.selectOption('Diameter', selection.Diameter);
-      await expect(variantProductPage.cartButton).toHaveText('Select Net Weight');
-      await expect(variantProductPage.cartButton).toBeDisabled();
+      await expect(variantProductPage.cartButton).toHaveText('Select net weight');
 
       await variantProductPage.selectOption('Net Weight', selection['Net Weight']);
-      await expect(variantProductPage.cartButton).toHaveText('Add to Cart');
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
       await expect(variantProductPage.cartButton).toBeEnabled();
     });
 
@@ -97,13 +101,13 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.selectVariant(knownVariant.selection);
 
       await expect(variantProductPage.price).toHaveText(formatPrice(knownVariant.price));
-      await expect(variantProductPage.sku).toHaveText(`SKU: ${knownVariant.sku}`);
+      await expect(variantProductPage.sku).toHaveText(`SKU ${knownVariant.sku}`);
       await expect(variantProductPage.stockStatus).toHaveText('In stock');
 
       const { Color, Diameter } = knownVariant.selection;
 
       await expect(variantProductPage.mainImageButton).toHaveAccessibleName(
-        `Zoom in on ${knownVariant.product.name} - ${Diameter}, ${knownVariant.selection['Net Weight']}, ${Color}`,
+        `Zoom in on ${displayName(knownVariant.product.name)} - ${Diameter}, ${knownVariant.selection['Net Weight']}, ${Color}`,
       );
     });
 
@@ -117,7 +121,7 @@ test.describe('Variant Product Page', () => {
       const { priceByWeight } = variantProducts.plaR;
 
       await expect(variantProductPage.price).toHaveText(
-        `${formatPrice(priceByWeight['750g'])}–${formatPrice(priceByWeight['2200g'])}`,
+        `from${formatPrice(priceByWeight['750g'])}– ${formatPrice(priceByWeight['2200g'])}`,
       );
     });
 
@@ -129,6 +133,30 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.option('Color', 'Black').click();
 
       expect(await variantProductPage.getSelectedOption('Color')).toBe('Black');
+    });
+
+
+    test('Choosing only a net weight should show that weight\'s price', async ({
+      variantProductPage,
+    }) => {
+      const product = variantProducts.plaR;
+
+      await variantProductPage.gotoProduct(product.path);
+      await variantProductPage.selectOption('Net Weight', '2200g');
+
+      await expect(variantProductPage.price).toHaveText(formatPrice(product.priceByWeight['2200g']));
+    });
+
+
+    test('A colour with a single variant should show that variant\'s price', async ({
+      variantProductPage,
+    }) => {
+      const product = variantProducts.plaHi;
+
+      await variantProductPage.gotoProduct(product.path);
+      await variantProductPage.selectOption('Color', 'Azure blue');
+
+      await expect(variantProductPage.price).toHaveText(formatPrice(product.priceByWeight['2200g']));
     });
 
   });
@@ -174,9 +202,8 @@ test.describe('Variant Product Page', () => {
 
       expect(await variantProductPage.getSelectedOption('Net Weight')).toBe(selection['Net Weight']);
       expect(await variantProductPage.getSelectedOption('Color')).toBeNull();
-      await expect(variantProductPage.cartButton).toHaveText('Select Color');
-      await expect(variantProductPage.cartButton).toBeDisabled();
-      await expect(variantProductPage.sku).toHaveText(`SKU: ${unavailableVariant.product.parentSku}`);
+      await expect(variantProductPage.cartButton).toHaveText('Select color');
+      await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
     });
 
 
@@ -188,12 +215,14 @@ test.describe('Variant Product Page', () => {
         variantHash({ Color: 'Red', 'Net Weight': '4500g' }),
       );
 
-      await expect(variantProductPage.cartButton).toBeDisabled();
+      // The button is no longer HTML-disabled while incomplete; its text staying
+      // off "Add to cart" is what actually blocks the action.
+      await expect(variantProductPage.cartButton).not.toHaveText('Add to cart');
 
       await variantProductPage.selectOption('Diameter', '1.75mm');
 
-      await expect(variantProductPage.cartButton).toBeDisabled();
-      await expect(variantProductPage.sku).toHaveText(`SKU: ${unavailableVariant.product.parentSku}`);
+      await expect(variantProductPage.cartButton).not.toHaveText('Add to cart');
+      await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
     });
 
   });
@@ -243,7 +272,7 @@ test.describe('Variant Product Page', () => {
 
       // The hash is applied after the page hydrates
       await expect.poll(() => variantProductPage.getSelection()).toEqual({ Color: 'Black' });
-      await expect(variantProductPage.cartButton).toHaveText('Select Diameter');
+      await expect(variantProductPage.cartButton).toHaveText('Select diameter');
     });
 
 
@@ -253,8 +282,8 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.gotoProduct(knownVariant.product.path, variantHash(knownVariant.selection));
 
       await expect.poll(() => variantProductPage.getSelection()).toEqual(knownVariant.selection);
-      await expect(variantProductPage.sku).toHaveText(`SKU: ${knownVariant.sku}`);
-      await expect(variantProductPage.cartButton).toHaveText('Add to Cart');
+      await expect(variantProductPage.sku).toHaveText(`SKU ${knownVariant.sku}`);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
     });
 
 
@@ -269,7 +298,20 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.waitForOptions();
 
       await expect.poll(() => variantProductPage.getSelection()).toEqual(knownVariant.selection);
-      await expect(variantProductPage.sku).toHaveText(`SKU: ${knownVariant.sku}`);
+      await expect(variantProductPage.sku).toHaveText(`SKU ${knownVariant.sku}`);
+    });
+
+
+    test('An invalid colour in the URL should be ignored', async ({
+      variantProductPage,
+    }) => {
+      const product = variantProducts.plaR;
+      const { min, max } = priceRange(product);
+
+      await variantProductPage.gotoProduct(product.path, '#color=999999');
+
+      await expect(variantProductPage.cartButton).toHaveText('Select color');
+      await expect(variantProductPage.price).toHaveText(`from${formatPrice(min)}– ${formatPrice(max)}`);
     });
 
   });
@@ -282,12 +324,13 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('Thumbnails should appear once a colour is chosen and switch the main image', async ({
+    test('Thumbnails should appear once a full variant is chosen and switch the main image', async ({
       variantProductPage,
     }) => {
       await expect(variantProductPage.imageThumbnails).toHaveCount(0);
 
-      await variantProductPage.selectOption('Color', 'Red');
+      // Thumbnails only render once every option is chosen, not merely a colour
+      await variantProductPage.selectVariant(knownVariant.selection);
 
       await expect(variantProductPage.imageThumbnails).not.toHaveCount(0);
 
@@ -337,7 +380,7 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.setQuantity(3);
 
       await expect(variantProductPage.quantityTotal).toHaveText(
-        `Total: ${formatPrice(knownVariant.price * 3)} (3 × ${formatPrice(knownVariant.price)})`,
+        `Total ${formatPrice(knownVariant.price * 3)}3 × ${formatPrice(knownVariant.price)}`,
       );
     });
 
@@ -367,7 +410,7 @@ test.describe('Variant Product Page', () => {
 
       await variantProductPage.header.verifyCartCount(1);
 
-      const line = variantLine(page, variantProductPage.miniCart.drawer, knownVariant.product.name, knownVariant.selection);
+      const line = variantLine(page, variantProductPage.miniCart.drawer, displayName(knownVariant.product.name), knownVariant.selection);
 
       await expect(line).toBeVisible();
       await expect(line.getByRole('spinbutton')).toHaveValue('1');
@@ -394,7 +437,7 @@ test.describe('Variant Product Page', () => {
       cartPage,
       page,
     }) => {
-      const { name } = knownVariant.product;
+      const name = displayName(knownVariant.product.name);
 
       await variantProductPage.gotoProduct(knownVariant.product.path);
       await variantProductPage.addVariantToCart(knownVariant.selection);
@@ -425,7 +468,7 @@ test.describe('Variant Product Page', () => {
       variantProductPage,
       page,
     }) => {
-      const { name } = knownVariant.product;
+      const name = displayName(knownVariant.product.name);
 
       await variantProductPage.gotoProduct(knownVariant.product.path, variantHash(knownVariant.selection));
       await variantProductPage.addToCart();
@@ -474,49 +517,6 @@ test.describe('Variant Product Page', () => {
 
 
   test.describe('Known issues', () => {
-
-    test('BUG: choosing only a net weight should show that weight\'s price', async ({
-      variantProductPage,
-    }) => {
-      test.fail(true, 'Shows the cheapest price ($23.04) for every weight when only Net Weight is chosen');
-
-      const product = variantProducts.plaR;
-
-      await variantProductPage.gotoProduct(product.path);
-      await variantProductPage.selectOption('Net Weight', '2200g');
-
-      await expect(variantProductPage.price).toHaveText(formatPrice(product.priceByWeight['2200g']));
-    });
-
-
-    test('BUG: a colour with a single variant should show that variant\'s price', async ({
-      variantProductPage,
-    }) => {
-      test.fail(true, 'Azure blue only exists at $97.68 but the page shows $34.68');
-
-      const product = variantProducts.plaHi;
-
-      await variantProductPage.gotoProduct(product.path);
-      await variantProductPage.selectOption('Color', 'Azure blue');
-
-      await expect(variantProductPage.price).toHaveText(formatPrice(product.priceByWeight['2200g']));
-    });
-
-
-    test('BUG: an invalid colour in the URL should be ignored', async ({
-      variantProductPage,
-    }) => {
-      test.fail(true, '#color=999999 is treated as a chosen colour: button says "Select Diameter" and price shows $23.04');
-
-      const product = variantProducts.plaR;
-      const { min, max } = priceRange(product);
-
-      await variantProductPage.gotoProduct(product.path, '#color=999999');
-
-      await expect(variantProductPage.cartButton).toHaveText('Select Color');
-      await expect(variantProductPage.price).toHaveText(`${formatPrice(min)}–${formatPrice(max)}`);
-    });
-
 
     test('BUG: every Tough PLA-HI child SKU should follow the PL####TQ format', async ({
       variantProductPage,

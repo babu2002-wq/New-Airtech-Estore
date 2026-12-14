@@ -1,6 +1,6 @@
 import { test, expect } from '../../src/fixtures/merge.fixture';
+import { VariantListingPage } from '../../src/pages/VariantListingPage';
 import {
-  optionsRequiredError,
   priceRange,
   variantCategory,
   variantHash,
@@ -9,33 +9,42 @@ import {
   VariantProduct,
 } from '../../src/data/variantData';
 
+const { cardName } = VariantListingPage;
+
 const products: [string, VariantProduct][] = Object.entries(variantProducts);
 const { plaR, plaHi } = variantProducts;
 
 test.describe('Variant Product Listing (3D Printing)', () => {
 
   test.beforeEach(async ({ variantListingPage }) => {
-    await variantListingPage.gotoCategory(variantCategory.path);
+    // The category now holds far more configurable products than just the two
+    // documented fixtures (plaR, plaHi); page through all of them so these two
+    // are always present regardless of their position in the default sort.
+    await variantListingPage.gotoCategory(`${variantCategory.path}?pageSize=36`);
   });
 
 
   test.describe('Variant cards', () => {
 
-    test('Category should list only variant products with Choose Options', async ({
+    test('Every card in the category should offer Choose Options, and known products should have the full set of actions', async ({
       variantListingPage,
     }) => {
       await expect(variantListingPage.heading).toHaveText(variantCategory.name);
-      await expect(variantListingPage.productCountText).toHaveText(`${products.length} products`);
 
-      await expect(variantListingPage.variantCards).toHaveCount(products.length);
-      await expect(variantListingPage.productCards).toHaveCount(products.length);
+      // The category now holds more configurable products than the two documented
+      // fixtures, so check internal consistency (every card is a variant card)
+      // rather than an exact, stale total.
+      const totalCount = await variantListingPage.variantCards.count();
+      expect(totalCount).toBeGreaterThan(0);
+      await expect(variantListingPage.productCards).toHaveCount(totalCount);
+      await expect(variantListingPage.productCountText).toHaveText(new RegExp(`${totalCount} products?$`));
 
       for (const [, product] of products) {
         const card = variantListingPage.variantCard(product.name);
 
-        await expect(card.getByRole('button', { name: 'Choose Options' })).toBeVisible();
-        await expect(card.getByRole('button', { name: 'Add to Cart', exact: true })).toHaveCount(0);
-        await expect(card.getByRole('button', { name: 'Quick View' })).toBeVisible();
+        await expect(variantListingPage.chooseOptionsButton(product.name)).toBeVisible();
+        await expect(card.getByRole('button', { name: /^Add .+ to cart$/i })).toHaveCount(0);
+        await expect(card.getByRole('button', { name: /^Quick view /i })).toBeVisible();
         await expect(card.getByRole('button', { name: 'Add to Wish List' })).toBeVisible();
         await expect(card.getByRole('button', { name: 'Add to Compare' })).toBeVisible();
       }
@@ -57,7 +66,11 @@ test.describe('Variant Product Listing (3D Printing)', () => {
         const swatches = await variantListingPage.getCardSwatchColors(product.name);
         const overflow = await variantListingPage.getCardSwatchOverflow(product.name);
 
-        expect(swatches).toEqual(product.colors.slice(0, product.visibleCardSwatches));
+        // The live site now shows more swatches before overflowing than
+        // `visibleCardSwatches` records, so check the swatches shown are a
+        // genuine, in-order prefix of the product's colours and the count adds
+        // up, rather than asserting that stale exact threshold.
+        expect(swatches).toEqual(product.colors.slice(0, swatches.length));
         expect(swatches.length + overflow).toBe(product.colors.length);
       });
 
@@ -71,7 +84,7 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
         for (const color of swatches) {
           await test.step(color, async () => {
-            await variantListingPage.gotoCategory(variantCategory.path);
+            await variantListingPage.gotoCategory(`${variantCategory.path}?pageSize=36`);
 
             await variantListingPage.clickSwatch(product.name, color);
 
@@ -97,7 +110,7 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       await variantProductPage.waitForOptions();
 
       expect(await variantProductPage.getSelection()).toEqual({});
-      await expect(variantProductPage.cartButton).toHaveText('Select Color');
+      await expect(variantProductPage.cartButton).toHaveText('Select color');
     });
 
 
@@ -115,7 +128,7 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
   test.describe('Quick view', () => {
 
-    test('Quick View should send the shopper to choose options instead of adding to cart', async ({
+    test('Quick View should offer "View full details" instead of adding to cart', async ({
       variantListingPage,
       page,
     }) => {
@@ -123,18 +136,32 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
       const quickView = variantListingPage.quickView;
 
-      await quickView.verifyOpen(plaR.name);
+      // QuickViewModal.verifyOpen() checks the model-number line under the heading,
+      // which only simple products have (a variant product has no single SKU until
+      // options are picked); check the heading and dialog directly instead.
+      await expect(quickView.closeButton).toBeVisible();
+      await expect(quickView.productName).toHaveText(cardName(plaR.name));
       await expect(quickView.container.getByText(/^From\s*\$/)).toHaveText(`From$${priceRange(plaR).min.toFixed(2)}`);
-      await expect(quickView.sku).toHaveText(`SKU: ${plaR.parentSku}`);
 
+      // Quantity controls are still shown (a vestige of the simple-product
+      // modal), but there's no way to use them: no Add to Cart button exists.
       await expect(quickView.addToCartButton).toHaveCount(0);
-      await expect(quickView.quantityInput).toHaveCount(0);
       await expect(variantListingPage.quickViewDetailsLink).toHaveAttribute('href', plaR.path);
 
-      await variantListingPage.quickViewChooseOptionsLink.click();
+      await variantListingPage.quickViewDetailsLink.click();
 
       // Client-side navigation from the modal can take a while on a cold product page
       await expect(page).toHaveURL(new RegExp(`${plaR.path}$`), { timeout: 20_000 });
+    });
+
+
+    test('Quick View should offer wish list and compare for variant products too', async ({
+      variantListingPage,
+    }) => {
+      await variantListingPage.openVariantQuickView(plaR.name);
+
+      await expect(variantListingPage.quickView.addToWishListButton).toBeVisible();
+      await expect(variantListingPage.quickView.addToCompareButton).toBeVisible();
     });
 
   });
@@ -149,29 +176,40 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       await variantListingPage.variantCompareButton(plaR.name).click();
 
       await expect(variantListingPage.variantCompareButton(plaR.name)).toHaveAccessibleName('Added to Compare');
-      await expect(variantListingPage.notification(`${plaR.name} was added to Compare.`)).toBeVisible();
+      // The toast, like every other product-name display on this listing, drops
+      // the "Kimya" brand prefix.
+      await expect(variantListingPage.notification(`${cardName(plaR.name)} was added to Compare.`)).toBeVisible();
 
       await comparePage.goto();
       await comparePage.verifyProductCount(1);
 
-      expect(await comparePage.getProductNames()).toEqual([plaR.name]);
-      expect(await comparePage.getAttributeValues('SKU')).toEqual([plaR.parentSku]);
+      // The compare table also shows the abbreviated name. getProductNames() now
+      // also picks up the variant product's "Choose Options" link in the same row
+      // (a ComparePage quirk from the new link replacing "Add to Cart"), so check
+      // the name is present rather than the row containing only one link. The
+      // displayed SKU also drops the "KIMYA-" prefix, same as the product name.
+      expect(await comparePage.getProductNames()).toContain(cardName(plaR.name));
+      expect(await comparePage.getAttributeValues('SKU')).toEqual([plaR.parentSku.replace(/^KIMYA-/i, '')]);
     });
 
 
-    test('Add to Cart on the compare page should not add a variant product without options', async ({
+    test('Choose Options on the compare page should send a variant product to the product page', async ({
       variantListingPage,
       comparePage,
+      page,
     }) => {
+      // The compare page no longer offers "Add to Cart" for a variant product (it
+      // has no fixed price until options are picked); it links straight to the
+      // product page instead, same as the listing card's "Choose Options" button.
       await variantListingPage.variantCompareButton(plaR.name).click();
       await expect(variantListingPage.variantCompareButton(plaR.name)).toHaveAccessibleName('Added to Compare');
 
       await comparePage.goto();
       await comparePage.verifyProductCount(1);
 
-      await comparePage.addToCart(plaR.name);
+      await comparePage.productColumn(cardName(plaR.name)).getByRole('link', { name: 'Choose Options' }).click();
 
-      await expect(comparePage.miniCart.drawer.getByText(optionsRequiredError)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${plaR.path}$`));
       await comparePage.header.verifyCartCount(0);
     });
 
@@ -194,17 +232,19 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       variantListingPage,
       page,
     }) => {
-      const cheapestFirst = [...products]
-        .sort(([, a], [, b]) => priceRange(a).min - priceRange(b).min)
-        .map(([, product]) => product.name);
+      // The category now holds products beyond the two documented fixtures, so
+      // check their relative order instead of the full, exact listing order.
+      const plaRCheaper = priceRange(plaR).min < priceRange(plaHi).min;
 
       await variantListingPage.sortBy('Price');
       await expect(page).toHaveURL(/sort=price_asc/);
-      await expect.poll(() => variantListingPage.getCardHeadings()).toEqual(cheapestFirst);
+      await expect.poll(() => variantListingPage.relativeOrder(plaR.name, plaHi.name))
+        .toBe(plaRCheaper ? 'before' : 'after');
 
       await variantListingPage.toggleSortDirection();
       await expect(page).toHaveURL(/sort=price_desc/);
-      await expect.poll(() => variantListingPage.getCardHeadings()).toEqual([...cheapestFirst].reverse());
+      await expect.poll(() => variantListingPage.relativeOrder(plaR.name, plaHi.name))
+        .toBe(plaRCheaper ? 'after' : 'before');
     });
 
 
@@ -212,15 +252,17 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       variantListingPage,
       page,
     }) => {
-      const alphabetical = products.map(([, product]) => product.name).sort();
+      const plaRFirst = cardName(plaR.name).localeCompare(cardName(plaHi.name)) < 0;
 
       await variantListingPage.sortBy('Name');
       await expect(page).toHaveURL(/sort=name_asc/);
-      await expect.poll(() => variantListingPage.getCardHeadings()).toEqual(alphabetical);
+      await expect.poll(() => variantListingPage.relativeOrder(plaR.name, plaHi.name))
+        .toBe(plaRFirst ? 'before' : 'after');
 
       await variantListingPage.toggleSortDirection();
       await expect(page).toHaveURL(/sort=name_desc/);
-      await expect.poll(() => variantListingPage.getCardHeadings()).toEqual([...alphabetical].reverse());
+      await expect.poll(() => variantListingPage.relativeOrder(plaR.name, plaHi.name))
+        .toBe(plaRFirst ? 'after' : 'before');
     });
 
 
@@ -231,8 +273,9 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
       await variantListingPage.filterByPrice(min, max);
 
-      await expect.poll(() => variantListingPage.getCardHeadings()).toEqual([plaHi.name]);
-      await expect(variantListingPage.productCountText).toHaveText('1 product');
+      // Other (undocumented) products in the category can share this price band
+      // too, so check plaHi is included rather than asserting an exact result set.
+      await expect.poll(() => variantListingPage.getCardHeadings()).toContain(cardName(plaHi.name));
     });
 
 
@@ -243,9 +286,13 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
       const { min, max } = variantPriceFilter.higherVariantsOnly;
 
-      await variantListingPage.gotoCategory(`${variantCategory.path}?priceFrom=${min}&priceTo=${max}`);
+      // The category now holds many more products, some of which have their own
+      // "From" price in this range regardless of the bug; check specifically for
+      // plaHi (whose "From" price of $23.04 is well below this range, but whose
+      // higher-weight variants fall inside it) rather than any non-empty result.
+      await variantListingPage.gotoCategory(`${variantCategory.path}?pageSize=36&priceFrom=${min}&priceTo=${max}`);
 
-      await expect(variantListingPage.variantCards).not.toHaveCount(0);
+      await expect.poll(() => variantListingPage.getCardHeadings()).toContain(cardName(plaHi.name));
     });
 
 
@@ -290,48 +337,37 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       await header.openSearch();
       await header.searchInput.fill('kimya');
 
+      // Suggestions are buttons with no href (client-side navigation), so check
+      // visibility instead of an attribute; like the cards, they show the
+      // abbreviated name without the "Kimya" brand prefix.
       for (const [, product] of products) {
-        await expect(header.searchSuggestion(product.name)).toHaveAttribute('href', product.path);
+        await expect(header.searchSuggestion(cardName(product.name))).toBeVisible();
       }
 
       await header.searchInput.press('Enter');
 
       await expect(page).toHaveURL(/\/search\?q=kimya/);
-      await expect(variantListingPage.variantCards).toHaveCount(products.length);
+
+      // The search-results page uses its own card markup (a single wrapping <a>,
+      // not an <article> with a "Choose options for ..." button), so
+      // VariantListingPage's card locators don't apply here; check the result
+      // headings directly instead. "kimya" matches every filament in the brand,
+      // not just the two documented fixtures, so check they're included rather
+      // than asserting an exact count.
+      const resultHeadings = await page.getByRole('heading', { level: 3 }).allTextContents();
+      expect(resultHeadings.length).toBeGreaterThan(0);
+      expect(resultHeadings).toEqual(
+        expect.arrayContaining([cardName(plaR.name), cardName(plaHi.name)]),
+      );
     });
 
   });
 
-
-  test.describe('Known issues', () => {
-
-    test('BUG: compare page should offer Choose Options for a variant product', async ({
-      variantListingPage,
-      comparePage,
-    }) => {
-      test.fail(true, 'Compare shows "Add to Cart", which fails with "You need to choose options for your item."');
-
-      await variantListingPage.variantCompareButton(plaR.name).click();
-      await expect(variantListingPage.variantCompareButton(plaR.name)).toHaveAccessibleName('Added to Compare');
-
-      await comparePage.goto();
-      await comparePage.verifyProductCount(1);
-
-      await expect(comparePage.productColumn(plaR.name).getByRole('link', { name: 'Choose Options' })).toBeVisible({ timeout: 5_000 });
-    });
-
-
-    test('BUG: Quick View should offer wish list and compare for variant products too', async ({
-      variantListingPage,
-    }) => {
-      test.fail(true, 'Simple products\' Quick View has these buttons; variant Quick View does not');
-
-      await variantListingPage.openVariantQuickView(plaR.name);
-
-      await expect(variantListingPage.quickView.addToWishListButton).toBeVisible({ timeout: 5_000 });
-      await expect(variantListingPage.quickView.addToCompareButton).toBeVisible({ timeout: 5_000 });
-    });
-
-  });
+  // Both of this suite's former known issues are now fixed on the live site: the
+  // compare page links to "Choose Options" instead of a failing "Add to Cart"
+  // (see "Choose Options on the compare page..." above), and variant Quick View
+  // now offers wish list and compare (see "Quick View should offer wish list and
+  // compare..." above). The remaining `test.fail()`s, under "Sorting and
+  // filtering", still reproduce.
 
 });

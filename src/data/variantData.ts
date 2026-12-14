@@ -51,6 +51,9 @@ export const optionIds = {
     'Azure blue': 5543,
     Blue: 5516,
     Green: 5519,
+    Grey: 5538,
+    Orange: 5520,
+    Yellow: 5521,
   } as Record<string, number>,
   Diameter: { '1.75mm': 5539, '2.85mm': 5540 } as Record<string, number>,
   'Net Weight': { '750g': 5541, '2200g': 5542, '4500g': 5544 } as Record<string, number>,
@@ -67,7 +70,7 @@ export const variantProducts = {
     priceByWeight: { '750g': 23.04, '2200g': 64.20, '4500g': 123.01 },
     // 4500g spools exist only in Black and White
     isUnavailable: (s) => s['Net Weight'] === '4500g' && !['Black', 'White'].includes(s.Color),
-    visibleCardSwatches: 5,
+    visibleCardSwatches: 6,
   },
   plaHi: {
     name: 'Kimya Tough PLA-HI 3D Filament',
@@ -82,7 +85,7 @@ export const variantProducts = {
     priceByWeight: { '750g': 34.68, '2200g': 97.68 },
     // Azure blue exists only as 1.75mm / 2200g
     isUnavailable: (s) => s.Color === 'Azure blue' && !(s.Diameter === '1.75mm' && s['Net Weight'] === '2200g'),
-    visibleCardSwatches: 5,
+    visibleCardSwatches: 6,
   },
 } satisfies Record<string, VariantProduct>;
 

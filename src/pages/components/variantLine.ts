@@ -6,7 +6,8 @@ import { VariantSelection } from '../../data/variantData';
  *
  * Every line of the same product shares the product name and generic control
  * labels ("Remove", "quantity of <product>"), so a line can only be told apart
- * by its option text ("Color: Black", "Diameter: 2.85mm", …).
+ * by its option text — shown unlabelled as "Black · 2.85mm · 750g" (no
+ * "Color:"/"Diameter:"/"Net Weight:" prefixes).
  */
 export function variantLine(
     page: Page,
@@ -14,16 +15,16 @@ export function variantLine(
     productName: string,
     selection: VariantSelection,
 ): Locator {
-    let line = container
-        .locator('div')
-        .filter({ has: page.getByText(productName, { exact: true }) })
-        .filter({ has: page.getByRole('spinbutton') });
+    // Scoped via the quantity spinbutton's aria-label (shared by every variant line
+    // of this product), since the line's own wrapper is a CSS grid with sibling
+    // (not nested) name/options/price blocks.
+    let line = container.getByRole('listitem').filter({
+        has: page.getByRole('spinbutton', { name: `quantity of ${productName}` }),
+    });
 
-    for (const [group, value] of Object.entries(selection)) {
-        line = line.filter({ hasText: `${group}: ${value}` });
+    for (const value of Object.values(selection)) {
+        line = line.filter({ hasText: value });
     }
 
-    // Ancestors also match, so the last match in document order is the line's text
-    // column; its parent row also holds the line price
-    return line.last().locator('..');
+    return line;
 }

@@ -12,41 +12,54 @@ export class VariantListingPage extends ProductListingPage {
     protected url = '/category/3d-printing';
 
     readonly variantCards: Locator;
-    readonly quickViewChooseOptionsLink: Locator;
     readonly quickViewDetailsLink: Locator;
 
     constructor(page: Page) {
         super(page);
 
-        this.variantCards = this.main.getByRole('link').filter({
-            has: page.getByRole('button', { name: 'Choose Options', exact: true }),
+        // Cards are now <article>s (not a single wrapping <a>), identified by their
+        // "Choose options for <product>" button (simple products instead get "Add
+        // <product> to cart").
+        this.variantCards = this.main.getByRole('article').filter({
+            has: page.getByRole('button', { name: /^Choose options for /i }),
         });
 
-        this.quickViewChooseOptionsLink = this.quickView.container.getByRole('link', { name: 'Choose Options' });
+        // Quick View for a variant product has no "Choose Options" link or cart
+        // action (no price is fixed until options are picked); "View full details"
+        // is the only way to proceed to the product page.
         this.quickViewDetailsLink = this.quickView.container.getByRole('link', { name: 'View full details' });
+    }
+
+    /**
+     * Listing cards drop a common brand prefix from the product name shown in
+     * their heading and swatch labels, e.g. "Kimya PLA-R 3D Filament" is shown
+     * as just "PLA-R 3D Filament".
+     */
+    static cardName(productName: string): string {
+        return productName.replace(/^Kimya\s+/, '');
     }
 
     /** Variant cards are matched by their heading (they have no product-name line). */
     variantCard(productName: string): Locator {
         return this.variantCards.filter({
-            has: this.page.getByRole('heading', { name: productName, exact: true }),
+            has: this.page.getByRole('heading', { name: VariantListingPage.cardName(productName), exact: true }),
         });
     }
 
     chooseOptionsButton(productName: string): Locator {
-        return this.variantCard(productName).getByRole('button', { name: 'Choose Options', exact: true });
+        return this.variantCard(productName).getByRole('button', { name: /^Choose options for /i });
     }
 
     /** Colour swatch buttons, labelled "<product> in <colour>". */
     cardSwatches(productName: string): Locator {
         return this.variantCard(productName).getByRole('button', {
-            name: new RegExp(`^${escapeRegExp(productName)} in `),
+            name: new RegExp(`^${escapeRegExp(VariantListingPage.cardName(productName))} in `),
         });
     }
 
     cardSwatch(productName: string, color: string): Locator {
         return this.variantCard(productName).getByRole('button', {
-            name: `${productName} in ${color}`,
+            name: `${VariantListingPage.cardName(productName)} in ${color}`,
             exact: true,
         });
     }
@@ -61,7 +74,9 @@ export class VariantListingPage extends ProductListingPage {
             (buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''),
         );
 
-        return labels.map((label) => label.replace(`${productName} in `, ''));
+        const prefix = `${VariantListingPage.cardName(productName)} in `;
+
+        return labels.map((label) => label.replace(prefix, ''));
     }
 
     async getCardSwatchOverflow(productName: string): Promise<number> {
@@ -90,7 +105,7 @@ export class VariantListingPage extends ProductListingPage {
     }
 
     async openVariantQuickView(productName: string): Promise<void> {
-        await this.variantCard(productName).getByRole('button', { name: 'Quick View' }).click();
+        await this.variantCard(productName).getByRole('button', { name: /^Quick view /i }).click();
 
         await expect(this.quickView.closeButton).toBeVisible();
     }
@@ -116,13 +131,31 @@ export class VariantListingPage extends ProductListingPage {
     }
 
     async getCardHeadings(): Promise<string[]> {
-        return (await this.productCards.getByRole('heading', { level: 3 }).allTextContents()).map((name) => name.trim());
+        return (await this.variantCards.getByRole('heading', { level: 3 }).allTextContents()).map((name) => name.trim());
     }
 
-    /** Featured Products link for a product (sidebar). */
+    /**
+     * Relative order of two products in the current listing. The category can
+     * hold products beyond the small set of fully-documented test fixtures, so
+     * tests compare two known products' positions instead of asserting the
+     * full, exact order of every card.
+     */
+    async relativeOrder(productNameA: string, productNameB: string): Promise<'before' | 'after' | 'not-found'> {
+        const headings = await this.getCardHeadings();
+        const a = headings.indexOf(VariantListingPage.cardName(productNameA));
+        const b = headings.indexOf(VariantListingPage.cardName(productNameB));
+
+        if (a === -1 || b === -1) {
+            return 'not-found';
+        }
+
+        return a < b ? 'before' : 'after';
+    }
+
+    /** Featured Products link for a product (sidebar); shown with the card's shorter name. */
     featuredProduct(productName: string): Locator {
         return this.featuredProductLinks.filter({
-            has: this.page.getByText(productName, { exact: true }),
+            has: this.page.getByText(VariantListingPage.cardName(productName), { exact: true }),
         });
     }
 }

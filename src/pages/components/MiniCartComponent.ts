@@ -10,14 +10,17 @@ export class MiniCartComponent {
     readonly emptyMessage: Locator;
 
     constructor(private readonly page: Page) {
-        this.drawer = page.getByRole('complementary').filter({
-            has: page.getByRole('heading', { name: 'My Cart' }),
+        // The drawer's role changed from complementary to dialog, and its heading
+        // from "My Cart" to "Shopping Cart".
+        this.drawer = page.getByRole('dialog').filter({
+            has: page.getByRole('heading', { name: 'Shopping Cart' }),
         });
 
         this.closeButton = this.drawer.getByRole('button', { name: 'Close cart' });
         this.viewCartLink = this.drawer.getByRole('link', { name: 'View Cart', exact: true });
         this.checkoutLink = this.drawer.getByRole('link', { name: 'Checkout', exact: true });
-        this.emptyMessage = this.drawer.getByText('Your cart is empty.', { exact: true });
+        // Shown as "Ohhh… Your cart is empty" (same copy as the full cart page).
+        this.emptyMessage = this.drawer.getByText('Your cart is empty');
     }
 
     itemQuantity(productName: string): Locator {

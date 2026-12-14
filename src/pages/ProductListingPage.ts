@@ -21,8 +21,6 @@ export class ProductListingPage extends BasePage {
 
     // Sidebar
     readonly sidebar: Locator;
-    readonly categoryToggle: Locator;
-    readonly categoryLinks: Locator;
     readonly priceFilterToggle: Locator;
     readonly minPriceSlider: Locator;
     readonly maxPriceSlider: Locator;
@@ -48,28 +46,25 @@ export class ProductListingPage extends BasePage {
 
         this.main = page.getByRole('main');
         this.heading = this.main.getByRole('heading', { level: 1 });
-        this.breadcrumb = this.main.getByRole('navigation').first();
+        this.breadcrumb = this.main.getByRole('navigation', { name: 'Breadcrumb' });
 
-        this.emptyCategoryMessage = this.main.getByText(
-            "We can't find products matching the selection.",
-            { exact: true },
-        );
+        // Shown as just "No products" (the old wording is gone).
+        this.emptyCategoryMessage = this.main.getByText('No products', { exact: true });
 
-        // Sidebar
+        // Sidebar. The sidebar no longer has its own Category sub-navigation section
+        // (that moved to the header's hover dropdown, see HeaderComponent.navMenu/dropdownLink) —
+        // it now only holds Price, Featured products and an "Our websites" widget.
         this.sidebar = this.main.getByRole('complementary');
-        this.categoryToggle = this.sidebar.getByRole('button', { name: 'Category', exact: true });
-        // Scoped to the Category section: when it collapses its list leaves the DOM,
-        // and a plain "first list in the sidebar" would match Featured Products instead
-        this.categoryLinks = this.categoryToggle.locator('..').getByRole('link');
-        this.priceFilterToggle = this.sidebar.getByRole('button', { name: 'Filters by Price', exact: true });
+        this.priceFilterToggle = this.sidebar.getByRole('button', { name: 'Price', exact: true });
         this.minPriceSlider = this.sidebar.getByRole('slider').first();
         this.maxPriceSlider = this.sidebar.getByRole('slider').nth(1);
-        // exact: "Go" is also a substring of "Category"
         this.priceFilterGoButton = this.sidebar.getByRole('button', { name: 'Go', exact: true });
-        this.productCountText = this.sidebar.getByText(/^\d+ products?$/);
+
+        // "Showing 1–12 of 56 products" in the toolbar; the sidebar has no count of its own.
+        this.productCountText = this.main.getByText(/^Showing /);
 
         this.featuredProductLinks = this.sidebar
-            .getByRole('heading', { name: 'Featured Products' })
+            .getByRole('heading', { name: 'Featured products' })
             .locator('..')
             .getByRole('link');
 
@@ -82,10 +77,10 @@ export class ProductListingPage extends BasePage {
             has: page.getByRole('option', { name: /per page$/ }),
         });
 
-        // Featured Products links show the same names but have no action buttons.
-        // Simple products have "Add to Cart"; variant products have "Choose Options".
-        this.productCards = this.main.getByRole('link').filter({
-            has: page.getByRole('button', { name: /^(Add to Cart|Choose Options)$/ }),
+        // Each card is an <article> (not a single wrapping link) with a level-3 heading
+        // holding the product name link.
+        this.productCards = this.main.locator('article').filter({
+            has: page.getByRole('heading', { level: 3 }),
         });
 
         this.pagination = this.main.getByRole('navigation', { name: 'Pagination' });
@@ -115,7 +110,12 @@ export class ProductListingPage extends BasePage {
     }
 
     async addToCart(productName: string): Promise<void> {
-        await this.productCard(productName).getByRole('button', { name: 'Add to Cart', exact: true }).click();
+        // Visible text is just "Add"; the accessible name is "Add {heading name} to cart" —
+        // note the card's *heading* name (e.g. "Airflow 65R"), not the model-number
+        // paragraph text used to scope the card, so match by suffix instead.
+        await this.productCard(productName)
+            .getByRole('button', { name: /to cart$/i })
+            .click();
     }
 
     async addToWishList(productName: string): Promise<void> {
@@ -143,29 +143,37 @@ export class ProductListingPage extends BasePage {
     }
 
     async openCompareFromNotification(): Promise<void> {
+        // Now a button, not a link. The toast text sits two levels below the
+        // listitem that also holds the "View Compare" button as a sibling.
         await this.notification(/was added to Compare\./)
-            .locator('..')
-            .getByRole('link', { name: 'View Compare' })
+            .locator('xpath=../..')
+            .getByRole('button', { name: 'View Compare' })
             .click();
     }
 
     /**
-     * Card prices. Sale items show "old$new" in one paragraph, so the last
-     * amount is the price actually charged.
+     * Card prices. Sale items show the old and new amounts as two separate
+     * sibling elements, so each card's matches are joined before parsing —
+     * otherwise the old price would be returned as an extra, out-of-order entry.
      */
     async getCardPrices(): Promise<number[]> {
-        const texts = await this.productCards.getByText(ProductListingPage.cardPricePattern).allTextContents();
+        const prices: number[] = [];
 
-        return texts.map((text) => this.parseCardPrice(text));
+        for (const card of await this.productCards.all()) {
+            const texts = await card.getByText(ProductListingPage.cardPricePattern).allTextContents();
+            prices.push(this.parseCardPrice(texts.join(' ')));
+        }
+
+        return prices;
     }
 
-    /** "$67.50", sale "$880.75$879.75", or variant "From$23.04". */
+    /** "$67.50", sale "$880.75" + "$879.75" (separate elements), or variant "From$23.04". */
     static readonly cardPricePattern = /^(From\s*)?\$[\d,]+\.\d{2}/;
 
     async getCardPrice(productName: string): Promise<number> {
-        const text = await this.productCard(productName).getByText(ProductListingPage.cardPricePattern).textContent();
+        const texts = await this.productCard(productName).getByText(ProductListingPage.cardPricePattern).allTextContents();
 
-        return this.parseCardPrice(text ?? '');
+        return this.parseCardPrice(texts.join(' '));
     }
 
     private parseCardPrice(text: string): number {
@@ -179,18 +187,26 @@ export class ProductListingPage extends BasePage {
     }
 
     /** Product-name line under each card heading (blank for some products). */
+    /**
+     * Card display/marketing names (the heading), e.g. "Wrightlon® 7400" — this
+     * is what "Sort by Name" actually orders by, unlike the separate model-number
+     * paragraph used elsewhere to identify a card.
+     */
     async getCardProductNames(): Promise<string[]> {
         const names: string[] = [];
 
         for (const card of await this.productCards.all()) {
-            names.push((await card.getByRole('paragraph').first().textContent())?.trim() ?? '');
+            names.push((await card.getByRole('heading', { level: 3 }).textContent())?.trim() ?? '');
         }
 
         return names;
     }
 
     async getCardHrefs(): Promise<string[]> {
-        return this.productCards.evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+        // Cards are <article>s; the product link is the nested image/heading link.
+        return this.productCards.evaluateAll((articles) =>
+            articles.map((article) => article.querySelector('a[href]')?.getAttribute('href') ?? ''),
+        );
     }
 
     // ---------- Toolbar ----------
@@ -220,39 +236,24 @@ export class ProductListingPage extends BasePage {
     }
 
     async getPageNumbers(): Promise<string[]> {
-        return this.pagination.getByRole('link').allTextContents();
+        // Exclude "Previous page"/"Next page" (icon-only links with no visible text).
+        const texts = await this.pagination.getByRole('link').allTextContents();
+
+        return texts.filter((text) => /^\d+$/.test(text));
     }
 
     // ---------- Sidebar ----------
 
-    categoryLink(name: string): Locator {
-        return this.categoryLinks.filter({
-            has: this.page.getByText(name, { exact: true }),
-        });
-    }
-
-    /** Count shown next to a sub-category in the sidebar, e.g. "Bagging film (3)". */
-    async getSidebarCategoryCount(name: string): Promise<number> {
-        const text = await this.categoryLink(name).textContent();
-        const match = text?.match(/\((\d+)\)\s*$/);
+    /** Total product count, read from the toolbar's "Showing 1–12 of 56 products". */
+    async getProductCount(): Promise<number> {
+        const text = await this.productCountText.textContent();
+        const match = text?.match(/of (\d+) products?/);
 
         if (!match) {
-            throw new Error(`Unable to read sidebar count from: ${text}`);
+            throw new Error(`Unable to read product count from: ${text}`);
         }
 
         return Number(match[1]);
-    }
-
-    async openCategory(name: string): Promise<void> {
-        await this.categoryLink(name).click();
-
-        await expect(this.heading).toHaveText(name);
-    }
-
-    async getProductCount(): Promise<number> {
-        const text = await this.productCountText.textContent();
-
-        return Number(text?.match(/\d+/)?.[0]);
     }
 
     async filterByPrice(min: number, max: number): Promise<void> {

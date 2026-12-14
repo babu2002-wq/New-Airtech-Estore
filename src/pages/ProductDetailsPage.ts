@@ -91,7 +91,7 @@ export class ProductDetailsPage extends BasePage {
         });
 
         this.addToCartButton = this.main.getByRole('button', {
-            name: 'Add to Cart',
+            name: 'Add to cart',
             exact: true,
         });
 
@@ -134,13 +134,16 @@ export class ProductDetailsPage extends BasePage {
         this.reviewRatingError = reviews.getByText('Please select a rating for each field above.');
         this.reviewRequiredErrors = reviews.getByText('This field is required.');
 
-        // Header / mini cart ("Cart" alone would also match "Close cart")
-        this.cartButton = page.getByRole('banner').getByRole('button', {
-            name: /^Cart, \d+ items?$/,
+        // Header / mini cart ("Cart" alone would also match "Close cart"). Most pages
+        // show "Cart (N items)" but /login still uses the older "Cart, N items". Not
+        // scoped to role=banner: the header's <header> tag is nested inside a <nav> on
+        // most pages, which (per ARIA spec) strips its implicit banner landmark role.
+        this.cartButton = page.getByRole('button', {
+            name: /^Cart,? \(?\d+ items?\)?$/,
         });
 
-        this.miniCart = page.getByRole('complementary').filter({
-            has: page.getByRole('heading', { name: 'My Cart' }),
+        this.miniCart = page.getByRole('dialog').filter({
+            has: page.getByRole('heading', { name: 'Shopping Cart' }),
         });
 
         this.miniCartQuantity = this.miniCart.getByRole('spinbutton');
@@ -156,7 +159,8 @@ export class ProductDetailsPage extends BasePage {
             exact: true,
         });
 
-        this.miniCartEmptyMessage = this.miniCart.getByText('Your cart is empty.', { exact: true });
+        // Shown as "Ohhh… Your cart is empty" (same copy as the full cart page)
+        this.miniCartEmptyMessage = this.miniCart.getByText('Your cart is empty');
     }
 
     async gotoProduct(productSlug: string): Promise<void> {
@@ -196,10 +200,17 @@ export class ProductDetailsPage extends BasePage {
     // ---------- Actions ----------
 
     async addToCart(): Promise<void> {
+        // A fresh page may not show a count badge at all yet (e.g. a genuinely empty
+        // cart), so this must fail fast rather than hang on the usual default timeout.
+        const cartCountBefore = await this.getCartCount(3_000).catch(() => 0);
+
         await this.addToCartButton.click();
 
         // The drawer is only slid off-screen when closed, so check the viewport
         await expect(this.viewCartLink).toBeInViewport({ timeout: 15_000 });
+
+        // The header badge confirms via a separate, slightly slower request than the drawer.
+        await expect.poll(() => this.getCartCount(), { timeout: 20_000 }).not.toBe(cartCountBefore);
     }
 
     async addToWishList(): Promise<void> {
@@ -214,15 +225,15 @@ export class ProductDetailsPage extends BasePage {
         return this.page.getByText(text).last();
     }
 
-    async getCartCount(): Promise<number> {
-        const label = await this.cartButton.getAttribute('aria-label');
+    async getCartCount(timeout = 30_000): Promise<number> {
+        const label = await this.cartButton.getAttribute('aria-label', { timeout });
 
         return Number(label?.match(/\d+/)?.[0]);
     }
 
     async verifyCartCount(count: number): Promise<void> {
         await expect(this.cartButton).toHaveAccessibleName(
-            new RegExp(`^Cart, ${count} items?$`),
+            new RegExp(`^Cart,? \\(?${count} items?\\)?$`),
             { timeout: 15_000 },
         );
     }

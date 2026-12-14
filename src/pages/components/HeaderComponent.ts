@@ -5,25 +5,28 @@ export class HeaderComponent {
 
     readonly banner: Locator;
     readonly searchButton: Locator;
+    readonly searchDialog: Locator;
     readonly searchInput: Locator;
-    readonly viewAllSearchResultsButton: Locator;
     readonly wishListLink: Locator;
     readonly cartButton: Locator;
 
     constructor(private readonly page: Page) {
-        this.banner = page.getByRole('banner');
+        // The <header> tag is nested inside a <nav> on most pages, which (per ARIA
+        // spec) strips its implicit banner landmark role, so this is scoped via the
+        // header container's id instead of role=banner.
+        this.banner = page.locator('#hdr');
 
         this.searchButton = this.banner.getByRole('button', { name: 'Search', exact: true });
 
-        this.searchInput = page.getByRole('textbox', { name: 'Search…' });
+        // Search now opens in its own dialog, with a combobox (not a plain textbox).
+        this.searchDialog = page.getByRole('dialog', { name: 'Search', exact: true });
+        this.searchInput = this.searchDialog.getByRole('combobox', { name: 'Search products and part numbers' });
 
-        this.viewAllSearchResultsButton = page.getByRole('button', {
-            name: /^View all results for/,
-        });
+        // Now an icon button (e.g. "Wish list — sign in"), not a link.
+        this.wishListLink = this.banner.getByRole('button', { name: /^Wish list/i });
 
-        this.wishListLink = this.banner.getByRole('link', { name: 'Wish List', exact: true });
-
-        this.cartButton = this.banner.getByRole('button', { name: /^Cart, \d+ items?$/ });
+        // "Cart (N items)" on most pages, but /login still uses the older "Cart, N items".
+        this.cartButton = this.banner.getByRole('button', { name: /^Cart,? \(?\d+ items?\)?$/ });
     }
 
     /** Top-level menu link, e.g. "Infusion & Low Temp Curing" (its label ends with "▾"). */
@@ -44,7 +47,7 @@ export class HeaderComponent {
 
     async getCartCount(): Promise<number> {
         const label = await this.cartButton.getAttribute('aria-label');
-        const match = label?.match(/Cart, (\d+) items?/);
+        const match = label?.match(/Cart,? \(?(\d+) items?\)?/);
 
         if (!match) {
             throw new Error(`Unable to read cart count from: ${label}`);
@@ -55,7 +58,7 @@ export class HeaderComponent {
 
     async verifyCartCount(count: number): Promise<void> {
         await expect(this.cartButton).toHaveAccessibleName(
-            new RegExp(`^Cart, ${count} items?$`),
+            new RegExp(`^Cart,? \\(?${count} items?\\)?$`),
             { timeout: 15_000 },
         );
     }
@@ -66,15 +69,20 @@ export class HeaderComponent {
         await expect(this.searchInput).toBeVisible();
     }
 
-    /** Panel holding the live suggestions (the page behind it stays in the accessibility tree). */
+    /**
+     * "Products" results panel shown while typing. There's no longer a separate
+     * "View all results" action; this list of results is shown inline instead.
+     */
     get searchSuggestionPanel(): Locator {
-        return this.viewAllSearchResultsButton.locator('..');
+        return this.searchDialog
+            .getByRole('heading', { name: 'Products', level: 2 })
+            .locator('xpath=../..');
     }
 
-    /** Suggestion link shown while typing; its name starts with the product name. */
+    /** Suggestion button shown while typing; its name is "{SKU} {product name} {price}". */
     searchSuggestion(productName: string): Locator {
-        return this.searchSuggestionPanel.getByRole('link', {
-            name: new RegExp(`^${escapeRegExp(productName)}`),
+        return this.searchSuggestionPanel.getByRole('button', {
+            name: new RegExp(escapeRegExp(productName)),
         });
     }
 

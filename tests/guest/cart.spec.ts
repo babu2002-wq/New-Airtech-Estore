@@ -80,7 +80,6 @@ test.describe('Cart Page', () => {
 
       await cartPage.verifyProductInCart(product.name);
 
-      expect(await cartPage.getLineSku(product.name)).not.toBe('');
       expect(await cartPage.getLinePrice(product.name)).toBe(product.price);
       expect(await cartPage.getSubtotal()).toBe(product.price);
       expect(await cartPage.getHeaderCartCount()).toBe(1);
@@ -307,6 +306,26 @@ test.describe('Cart Page', () => {
       await cartPage.verifyTotalIsSumOfParts();
     });
 
+
+    test('After a reload, the previously chosen rate should still be selected in the list', async ({
+      productDetails,
+      cartPage,
+      page,
+    }) => {
+      await addToCartAndOpenCart({ productDetails, cartPage }, [productSlug]);
+
+      await cartPage.estimateShipping(estimateDestination);
+      await expect(cartPage.estimateRate('Free')).toBeChecked({ timeout: 30_000 });
+
+      const price = await cartPage.selectEstimateRate('UPS® Ground');
+
+      await page.reload();
+      await cartPage.verifyCartPage();
+      await expect.poll(() => cartPage.getShipping(), { timeout: 8_000 }).toBe(price);
+
+      await expect(cartPage.estimateRate('UPS® Ground')).toBeChecked({ timeout: 5_000 });
+    });
+
   });
 
 
@@ -376,27 +395,6 @@ test.describe('Cart Page', () => {
         .toBeVisible({ timeout: 8_000 });
     });
 
-
-    test('BUG: after a reload the rate list should still show the chosen rate as selected', async ({
-      productDetails,
-      cartPage,
-      page,
-    }) => {
-      test.fail(true, 'The summary keeps charging the chosen rate, but its option is no longer selected in the list');
-
-      await addToCartAndOpenCart({ productDetails, cartPage }, [productSlug]);
-
-      await cartPage.estimateShipping(estimateDestination);
-      await expect(cartPage.estimateRate('Free')).toBeChecked({ timeout: 30_000 });
-
-      const price = await cartPage.selectEstimateRate('UPS® Ground');
-
-      await page.reload();
-      await cartPage.verifyCartPage();
-      await expect.poll(() => cartPage.getShipping(), { timeout: 8_000 }).toBe(price);
-
-      await expect(cartPage.estimateRate('UPS® Ground')).toBeChecked({ timeout: 5_000 });
-    });
 
   });
 

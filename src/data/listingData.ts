@@ -19,16 +19,17 @@ export const listingProducts = {
   },
 };
 
+// "Release fabrics / Peel plies" and "Rubber" are no longer among this
+// category's sub-types in the header's "Shop by type" dropdown (confirmed via
+// the live site: it now lists exactly 10 types).
 export const subcategories = [
   'Bagging film',
   'Release film',
   'Pressure sensitive tapes',
   'Mold Releases (Non-Liquid)',
-  'Release fabrics / Peel plies',
   'Breathers & Bleeders',
   'Vacuum bag sealant tapes',
   'Vacuum valves and hoses',
-  'Rubber',
   'Toolmaster® Tooling materials',
   'Resin infusion products',
   'Miscellaneous',

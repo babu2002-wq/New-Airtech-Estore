@@ -46,14 +46,17 @@ export class VariantProductPage extends BasePage {
         this.main = page.getByRole('main');
         this.productName = this.main.getByRole('heading', { level: 1 });
 
-        // Single price ("$64.20") or a range ("$23.04–$123.01")
-        this.price = this.main.getByText(/^\$[\d,]+\.\d{2}(–\$[\d,]+\.\d{2})?$/).first();
-        this.quantityTotal = this.main.getByText(/^Total: \$/);
-        this.sku = this.main.getByText(/^SKU:/);
+        // Single price ("$64.20") or a range ("from$23.04– $123.01")
+        this.price = this.main.getByText(/^(from)?\$[\d,]+\.\d{2}(–\s?\$[\d,]+\.\d{2})?$/).first();
+        this.quantityTotal = this.main.getByText(/^Total /);
+        // Now "SKU <value>" (no colon) with the value in a nested <b>
+        this.sku = this.main.getByText(/^SKU\s/);
         this.stockStatus = this.main.getByText(/^(In stock|Out of stock)$/i);
 
-        this.cartButton = this.main.getByRole('button', { name: /^(Select .+|Add to Cart)$/ });
-        this.quantityInput = this.main.getByRole('spinbutton', { name: 'quantity' });
+        // "Select color" / "Select diameter" / "Select net weight" (lower case), then "Add to cart"
+        this.cartButton = this.main.getByRole('button', { name: /^(Select .+|Add to cart)$/ });
+        // Plain text input (type="text"), not a native number spinbutton
+        this.quantityInput = this.main.getByRole('textbox', { name: 'Quantity', exact: true });
         this.increaseQuantityButton = this.main.getByRole('button', { name: 'Increase quantity' });
         this.decreaseQuantityButton = this.main.getByRole('button', { name: 'Decrease quantity' });
         this.addToWishListButton = this.main.getByRole('button', { name: 'Add to Wish List' });
@@ -168,20 +171,17 @@ export class VariantProductPage extends BasePage {
             expect(await this.getSelection()).toEqual(selection);
         }).toPass({ timeout: 15_000 });
 
-        await expect(this.cartButton).toHaveText('Add to Cart');
+        await expect(this.cartButton).toHaveText('Add to cart');
     }
 
     // ---------- Price / SKU ----------
 
-    private parseMoney(text: string): number {
-        return Number(text.replace(/[$,]/g, ''));
-    }
-
     async getPriceRange(): Promise<{ min: number; max: number }> {
-        const text = (await this.price.textContent())?.trim() ?? '';
-        const [min, max = min] = text.split('–');
+        const text = (await this.price.textContent()) ?? '';
+        const amounts = [...text.matchAll(/[\d,]+\.\d{2}/g)].map((m) => Number(m[0].replace(/,/g, '')));
+        const [min, max = min] = amounts;
 
-        return { min: this.parseMoney(min), max: this.parseMoney(max) };
+        return { min, max };
     }
 
     async getPrice(): Promise<number> {
@@ -195,7 +195,7 @@ export class VariantProductPage extends BasePage {
     }
 
     async getSku(): Promise<string> {
-        return (await this.sku.textContent())?.replace(/^SKU:\s*/, '').trim() ?? '';
+        return (await this.sku.textContent())?.replace(/^SKU\s*/, '').trim() ?? '';
     }
 
     /** The main image's label ends with the chosen options, e.g. "… - 2.85mm, 750g, Black". */
@@ -211,7 +211,7 @@ export class VariantProductPage extends BasePage {
     }
 
     async addToCart(): Promise<void> {
-        await expect(this.cartButton).toHaveText('Add to Cart');
+        await expect(this.cartButton).toHaveText('Add to cart');
 
         await this.cartButton.click();
 
