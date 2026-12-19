@@ -216,6 +216,64 @@ test.describe('Cart Page', () => {
   });
 
 
+  test.describe('Edit from cart', () => {
+
+    test('Edit should open the product page with Update cart and the existing quantity copied', async ({
+      productDetails,
+      cartPage,
+    }) => {
+      const [product] = await addToCartAndOpenCart({ productDetails, cartPage }, [productSlug]);
+
+      await cartPage.setProductQuantity(product.name, 2);
+
+      const editedProduct = await cartPage.editProduct(product.name);
+
+      await expect(editedProduct.addToCartButton).toHaveCount(0);
+      await expect(editedProduct.updateCartButton).toBeVisible();
+      await expect(editedProduct.quantityInput).toHaveValue('2');
+      expect(await editedProduct.getProductName()).toBe(product.name);
+    });
+
+
+    test('Update cart should apply the new quantity to the existing line without duplicating it', async ({
+      productDetails,
+      cartPage,
+    }) => {
+      const [product] = await addToCartAndOpenCart({ productDetails, cartPage }, [productSlug]);
+
+      const editedProduct = await cartPage.editProduct(product.name);
+
+      await editedProduct.setQuantity(3);
+      await editedProduct.updateCart();
+
+      await cartPage.verifyCartPage();
+      await expect(cartPage.cartLine(product.name)).toHaveCount(1);
+      expect(await cartPage.getProductQuantity(product.name)).toBe(3);
+      expect(await cartPage.getLinePrice(product.name)).toBe(product.price * 3);
+      expect(await cartPage.getSubtotal()).toBe(product.price * 3);
+      expect(await cartPage.getHeaderCartCount()).toBe(3);
+    });
+
+
+    test('Leaving the quantity unchanged and updating cart should keep the same line and total', async ({
+      productDetails,
+      cartPage,
+    }) => {
+      const [product] = await addToCartAndOpenCart({ productDetails, cartPage }, [productSlug]);
+
+      const editedProduct = await cartPage.editProduct(product.name);
+
+      await editedProduct.updateCart();
+
+      await cartPage.verifyCartPage();
+      await expect(cartPage.cartLine(product.name)).toHaveCount(1);
+      expect(await cartPage.getProductQuantity(product.name)).toBe(1);
+      expect(await cartPage.getSubtotal()).toBe(product.price);
+    });
+
+  });
+
+
   test.describe('Totals and shipping estimate', () => {
 
     test('Cart total should match subtotal when no shipping or tax is applied', async ({

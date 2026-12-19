@@ -130,6 +130,11 @@ export class CartPage extends BasePage {
         return this.mainContent.getByRole('button', { name: `Decrease quantity of ${productName}` });
     }
 
+    /** Navigates to the product page in edit mode (Add to cart becomes Update cart), existing quantity pre-filled. */
+    editLink(productName: string) {
+        return this.cartLine(productName).getByRole('link', { name: 'Edit', exact: true });
+    }
+
     async getLinePrice(productName: string): Promise<number> {
         // The line total is duplicated for mobile/desktop responsive layouts (one of the
         // two is always display:none), and there's also a separate, visible per-unit
@@ -147,6 +152,22 @@ export class CartPage extends BasePage {
 
     async moveToWishList(productName: string): Promise<void> {
         await this.cartLine(productName).getByRole('button', { name: 'Move to Wish List' }).click();
+    }
+
+    /**
+     * Clicks Edit on a cart line, which navigates to that product's page with
+     * an `?edit=<id>` query param: Add to cart becomes Update cart there, and
+     * quantity (and any selected options) are pre-filled from the cart line.
+     */
+    async editProduct(productName: string): Promise<ProductDetailsPage> {
+        await this.editLink(productName).click();
+
+        const productDetails = new ProductDetailsPage(this.page);
+
+        await expect(this.page).toHaveURL(/[?&]edit=/);
+        await expect(productDetails.updateCartButton).toBeVisible();
+
+        return productDetails;
     }
 
     async getHeaderCartCount(timeout = 30_000): Promise<number> {

@@ -25,6 +25,8 @@ export class ProductDetailsPage extends BasePage {
     readonly increaseQuantityButton: Locator;
     readonly decreaseQuantityButton: Locator;
     readonly addToCartButton: Locator;
+    /** Replaces Add to cart when the page is reached via a cart line's Edit link (?edit=<id>). */
+    readonly updateCartButton: Locator;
     readonly addToWishListButton: Locator;
     readonly addToCompareButton: Locator;
     readonly compareButton: Locator;
@@ -98,6 +100,11 @@ export class ProductDetailsPage extends BasePage {
 
         this.addToCartButton = this.main.getByRole('button', {
             name: 'Add to cart',
+            exact: true,
+        });
+
+        this.updateCartButton = this.main.getByRole('button', {
+            name: 'Update cart',
             exact: true,
         });
 
@@ -223,6 +230,18 @@ export class ProductDetailsPage extends BasePage {
 
         // The header badge confirms via a separate, slightly slower request than the drawer.
         await expect.poll(() => this.getCartCount(), { timeout: 20_000 }).not.toBe(cartCountBefore);
+    }
+
+    /**
+     * In edit mode (reached via a cart line's Edit link), applies the changed
+     * quantity/options to the existing cart line instead of adding a new one,
+     * then returns to the cart page.
+     */
+    async updateCart(): Promise<void> {
+        await this.updateCartButton.click();
+
+        await expect(this.page).toHaveURL(/\/cart$/);
+        await expect(this.notification('Your cart has been updated')).toBeVisible();
     }
 
     async addToWishList(): Promise<void> {
