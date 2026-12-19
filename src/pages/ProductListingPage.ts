@@ -145,7 +145,8 @@ export class ProductListingPage extends BasePage {
     async openCompareFromNotification(): Promise<void> {
         // Now a button, not a link. The toast text sits two levels below the
         // listitem that also holds the "View Compare" button as a sibling.
-        await this.notification(/was added to Compare\./)
+        // No trailing period any more - now "... was added to Compare · N product(s)".
+        await this.notification(/was added to Compare/)
             .locator('xpath=../..')
             .getByRole('button', { name: 'View Compare' })
             .click();

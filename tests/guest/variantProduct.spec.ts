@@ -4,7 +4,6 @@ import {
   availableVariants,
   childSkuPattern,
   knownVariant,
-  priceRange,
   secondVariant,
   unavailableVariant,
   variantHash,
@@ -27,7 +26,7 @@ test.describe('Variant Product Page', () => {
 
     for (const [key, product] of products) {
 
-      test(`${key}: should show every option, the full price range and the parent SKU`, async ({
+      test(`${key}: should preselect the first available variant by default`, async ({
         variantProductPage,
       }) => {
         await variantProductPage.gotoProduct(product.path);
@@ -38,13 +37,22 @@ test.describe('Variant Product Page', () => {
         expect(await variantProductPage.getOptionNames('Diameter')).toEqual(product.diameters);
         expect(await variantProductPage.getOptionNames('Net Weight')).toEqual(product.weights);
 
-        const { min, max } = priceRange(product);
+        // Every option now comes preselected (the first available
+        // combination), not left blank, and the cart button is already
+        // "Add to cart" - no option needs to be chosen first any more.
+        const defaultSelection = availableVariants(product)[0];
 
-        await expect(variantProductPage.price).toHaveText(`from${formatPrice(min)}– ${formatPrice(max)}`);
-        await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(product.parentSku)}`);
+        expect(await variantProductPage.getSelection()).toEqual(defaultSelection);
+        await expect(variantProductPage.cartButton).toHaveText('Add to cart');
+        await expect(variantProductPage.cartButton).toBeEnabled();
 
-        expect(await variantProductPage.getSelection()).toEqual({});
-        await expect(variantProductPage.cartButton).toHaveText('Select color');
+        await expect(variantProductPage.price).toHaveText(
+          formatPrice(product.priceByWeight[defaultSelection['Net Weight']]),
+        );
+
+        // The SKU shown is the preselected variant's child SKU, not the parent.
+        await expect(variantProductPage.sku).not.toHaveText(`SKU ${displaySku(product.parentSku)}`);
+        expect(await variantProductPage.getSku()).toMatch(childSkuPattern[key as keyof typeof childSkuPattern]);
       });
 
     }
@@ -59,23 +67,27 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('Cart button should guide the shopper to the next option to choose', async ({
+    test('Selecting compatible options should update the selection and keep Add to cart enabled throughout', async ({
       variantProductPage,
     }) => {
       const { selection } = knownVariant;
 
-      // The button is no longer HTML-disabled while incomplete; its text is the
-      // only signal of what's still needed (and of whether "Add to cart" is live).
+      // Every option is preselected by default, so "Add to cart" is already
+      // enabled; picking a compatible value for another group just swaps
+      // that one field in place - the button never reverts to an
+      // incomplete "Select ..." state any more.
       await variantProductPage.selectOption('Color', selection.Color);
-      await expect(variantProductPage.cartButton).toHaveText('Select diameter');
       await expect(variantProductPage.optionGroupLabel('Color')).toHaveAccessibleName(`Color: ${selection.Color}`);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
 
       await variantProductPage.selectOption('Diameter', selection.Diameter);
-      await expect(variantProductPage.cartButton).toHaveText('Select net weight');
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
 
       await variantProductPage.selectOption('Net Weight', selection['Net Weight']);
       await expect(variantProductPage.cartButton).toHaveText('Add to cart');
       await expect(variantProductPage.cartButton).toBeEnabled();
+
+      expect(await variantProductPage.getSelection()).toEqual(selection);
     });
 
 
@@ -112,17 +124,20 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('Choosing a colour should narrow the price range to that colour\'s variants', async ({
+    test('Choosing a colour should keep a single priced variant selected, not a price range', async ({
       variantProductPage,
     }) => {
-      // Red has no 4500g variant, so its range tops out at the 2200g price
+      // Previously this showed a "from X - Y" range spanning Red's available
+      // weights; now the existing Diameter/Net Weight (1.75mm/750g, both
+      // valid for Red too) stay selected, so a single variant price shows.
       await variantProductPage.selectOption('Color', 'Red');
 
-      const { priceByWeight } = variantProducts.plaR;
-
-      await expect(variantProductPage.price).toHaveText(
-        `from${formatPrice(priceByWeight['750g'])}– ${formatPrice(priceByWeight['2200g'])}`,
-      );
+      expect(await variantProductPage.getSelection()).toEqual({
+        Color: 'Red',
+        Diameter: '1.75mm',
+        'Net Weight': '750g',
+      });
+      await expect(variantProductPage.price).toHaveText(formatPrice(variantProducts.plaR.priceByWeight['750g']));
     });
 
 
@@ -189,7 +204,7 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('Choosing an unavailable option should clear the conflicting colour and block Add to Cart', async ({
+    test('Choosing an option that conflicts with the current selection should auto-correct to the nearest available variant', async ({
       variantProductPage,
     }) => {
       const { selection } = unavailableVariant;
@@ -198,16 +213,22 @@ test.describe('Variant Product Page', () => {
       await variantProductPage.selectOption('Color', selection.Color);
       await variantProductPage.selectOption('Diameter', selection.Diameter);
 
+      // Red + 4500g doesn't exist (only Black/White do at 4500g). Rather than
+      // clearing Color to blank and blocking the button, the page now snaps
+      // the whole selection to the first available variant that still has
+      // the weight just picked.
       await variantProductPage.option('Net Weight', selection['Net Weight']).click();
 
-      expect(await variantProductPage.getSelectedOption('Net Weight')).toBe(selection['Net Weight']);
-      expect(await variantProductPage.getSelectedOption('Color')).toBeNull();
-      await expect(variantProductPage.cartButton).toHaveText('Select color');
-      await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
+      const expectedSelection = availableVariants(unavailableVariant.product)
+        .find((variant) => variant['Net Weight'] === selection['Net Weight']);
+
+      await expect.poll(() => variantProductPage.getSelection()).toEqual(expectedSelection);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
+      await expect(variantProductPage.sku).not.toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
     });
 
 
-    test('A deep link to an impossible combination should never allow Add to Cart', async ({
+    test('A deep link to an impossible combination should resolve to the nearest available variant', async ({
       variantProductPage,
     }) => {
       await variantProductPage.gotoProduct(
@@ -215,14 +236,16 @@ test.describe('Variant Product Page', () => {
         variantHash({ Color: 'Red', 'Net Weight': '4500g' }),
       );
 
-      // The button is no longer HTML-disabled while incomplete; its text staying
-      // off "Add to cart" is what actually blocks the action.
-      await expect(variantProductPage.cartButton).not.toHaveText('Add to cart');
+      // Red + 4500g is impossible; the page honours Color (the earlier hash
+      // param) and falls Net Weight back to the first value available for
+      // Red, rather than leaving the selection incomplete and blocking the
+      // button.
+      const expectedSelection = availableVariants(unavailableVariant.product)
+        .find((variant) => variant.Color === 'Red');
 
-      await variantProductPage.selectOption('Diameter', '1.75mm');
-
-      await expect(variantProductPage.cartButton).not.toHaveText('Add to cart');
-      await expect(variantProductPage.sku).toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
+      await expect.poll(() => variantProductPage.getSelection()).toEqual(expectedSelection);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
+      await expect(variantProductPage.sku).not.toHaveText(`SKU ${displaySku(unavailableVariant.product.parentSku)}`);
     });
 
   });
@@ -265,14 +288,18 @@ test.describe('Variant Product Page', () => {
 
   test.describe('Deep links', () => {
 
-    test('A colour link should preselect that colour only', async ({
+    test('A colour link should preselect that colour plus the first available Diameter/Net Weight', async ({
       variantProductPage,
     }) => {
       await variantProductPage.gotoProduct(knownVariant.product.path, variantHash({ Color: 'Black' }));
 
-      // The hash is applied after the page hydrates
-      await expect.poll(() => variantProductPage.getSelection()).toEqual({ Color: 'Black' });
-      await expect(variantProductPage.cartButton).toHaveText('Select diameter');
+      // The hash is applied after the page hydrates. Diameter/Net Weight are
+      // no longer left blank - they default to the first available values
+      // for the requested colour.
+      const expectedSelection = availableVariants(knownVariant.product).find((variant) => variant.Color === 'Black');
+
+      await expect.poll(() => variantProductPage.getSelection()).toEqual(expectedSelection);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
     });
 
 
@@ -302,16 +329,19 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('An invalid colour in the URL should be ignored', async ({
+    test('An invalid colour in the URL should be ignored and fall back to the default variant', async ({
       variantProductPage,
     }) => {
-      const product = variantProducts.plaR;
-      const { min, max } = priceRange(product);
+      const product: VariantProduct = variantProducts.plaR;
+      const defaultSelection = availableVariants(product)[0];
 
       await variantProductPage.gotoProduct(product.path, '#color=999999');
 
-      await expect(variantProductPage.cartButton).toHaveText('Select color');
-      await expect(variantProductPage.price).toHaveText(`from${formatPrice(min)}– ${formatPrice(max)}`);
+      await expect.poll(() => variantProductPage.getSelection()).toEqual(defaultSelection);
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
+      await expect(variantProductPage.price).toHaveText(
+        formatPrice(product.priceByWeight[defaultSelection['Net Weight']]),
+      );
     });
 
   });
@@ -324,14 +354,11 @@ test.describe('Variant Product Page', () => {
     });
 
 
-    test('Thumbnails should appear once a full variant is chosen and switch the main image', async ({
+    test('Thumbnails should be visible from the start and switch the main image', async ({
       variantProductPage,
     }) => {
-      await expect(variantProductPage.imageThumbnails).toHaveCount(0);
-
-      // Thumbnails only render once every option is chosen, not merely a colour
-      await variantProductPage.selectVariant(knownVariant.selection);
-
+      // A full variant is always preselected now, so thumbnails show
+      // immediately rather than appearing only once every option is chosen.
       await expect(variantProductPage.imageThumbnails).not.toHaveCount(0);
 
       const image = variantProductPage.mainImageButton.getByRole('img');

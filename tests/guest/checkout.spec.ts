@@ -55,7 +55,7 @@ test.describe('Guest Checkout', () => {
     }) => {
       await expect(checkoutPage.shippingMethodsPlaceholder).toBeVisible();
 
-      await expect(checkoutPage.shippingMethodsTable).not.toBeVisible();
+      await expect(checkoutPage.shippingMethodsRadioGroup).not.toBeVisible();
     });
 
 
@@ -70,10 +70,20 @@ test.describe('Guest Checkout', () => {
     });
 
 
-    test('Place Order should be disabled on an empty checkout form', async ({
+    test('Place Order should highlight required fields on an empty checkout form', async ({
       checkoutPage,
     }) => {
-      await expect(checkoutPage.placeOrderButton).toBeDisabled();
+      // The new build never disables Place Order (no disabled attribute, aria-disabled,
+      // or pointer-events change regardless of form state); instead, clicking it with an
+      // incomplete form highlights every empty required field and leaves the order unplaced.
+      await checkoutPage.attemptPlaceOrder();
+
+      await expect(checkoutPage.validationToast).toBeVisible();
+      await expect(checkoutPage.emailInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(checkoutPage.shippingFirstNameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(checkoutPage.termsCheckbox).toHaveAttribute('aria-invalid', 'true');
+
+      await checkoutPage.verifyOrderNotPlaced();
     });
 
 
@@ -201,7 +211,7 @@ test.describe('Guest Checkout', () => {
     }) => {
       await expect(checkoutPage.shippingMethodsPlaceholder).not.toBeVisible();
 
-      await checkoutPage.verifyShippingMethodsTableHeaders();
+      await expect(checkoutPage.shippingMethodsRadioGroup).toBeVisible();
 
       const rates = await checkoutPage.getShippingRates();
 
@@ -372,6 +382,8 @@ test.describe('Guest Checkout', () => {
     test('Apply Discount should be enabled only after a code is entered', async ({
       checkoutPage,
     }) => {
+      await checkoutPage.openDiscountCodeForm();
+
       await expect(checkoutPage.applyDiscountButton).toBeDisabled();
 
       await checkoutPage.discountCodeInput.fill(invalidDiscountCode);
@@ -441,82 +453,68 @@ test.describe('Guest Checkout', () => {
     });
 
 
-    test('CVV should be required before Place Order is enabled', async ({
-      checkoutPage,
-    }) => {
-      await checkoutPage.payWithCard(testCards.visaWithoutCvv);
-      await checkoutPage.acceptTerms();
-
-      await expect(checkoutPage.placeOrderButton).toBeDisabled();
-
-      await checkoutPage.cardCvvInput.fill(testCards.visa.cvv);
-
-      await expect(checkoutPage.placeOrderButton).toBeEnabled();
-    });
-
-
     for (const [name, card] of Object.entries({
+      'a missing CVV': testCards.visaWithoutCvv,
       'an invalid card number': testCards.invalidNumber,
       'a too-short CVV': testCards.shortCvv,
       'an expired card': testCards.expired,
     })) {
 
-      test(`Place Order should stay disabled with ${name}`, async ({
+      test(`Place Order should show a validation message with ${name}`, async ({
         checkoutPage,
       }) => {
+        // The new build never disables Place Order; clicking it with invalid/incomplete
+        // card details instead shows this generic message and leaves the order unplaced.
         await checkoutPage.payWithCard(card);
         await checkoutPage.acceptTerms();
 
-        await expect(checkoutPage.placeOrderButton).toBeDisabled();
+        await checkoutPage.attemptPlaceOrder();
+
+        await expect(checkoutPage.cardValidationMessage).toBeVisible({ timeout: 5_000 });
+
+        await checkoutPage.verifyOrderNotPlaced();
       });
 
     }
 
 
-    test('BUG: an invalid card number should show an error message', async ({
-      checkoutPage,
-    }) => {
-      test.fail(true, 'The new build shows no message (the previous build said "This card number is not valid.")');
-
-      await checkoutPage.payWithCard(testCards.invalidNumber);
-      await checkoutPage.acceptTerms();
-
-      await expect(checkoutPage.invalidCardNumberMessage).toBeVisible({ timeout: 5_000 });
-    });
-
-
-    test('Place Order should only be enabled after accepting the terms', async ({
+    test('Place Order should highlight the terms checkbox when left unaccepted', async ({
       checkoutPage,
     }) => {
       await checkoutPage.setBillingSameAsShipping(true);
 
       await checkoutPage.payWithCard(testCards.visa);
 
-      await expect(checkoutPage.placeOrderButton).toBeDisabled();
+      await checkoutPage.attemptPlaceOrder();
 
+      await expect(checkoutPage.termsCheckbox).toHaveAttribute('aria-invalid', 'true');
+      await expect(checkoutPage.termsValidationAlert).toBeVisible();
+
+      await checkoutPage.verifyOrderNotPlaced();
+
+      // Accepting it clears the highlight
       await checkoutPage.acceptTerms();
 
-      await expect(checkoutPage.placeOrderButton).toBeEnabled();
-
-      await checkoutPage.termsCheckbox.uncheck();
-
-      await expect(checkoutPage.placeOrderButton).toBeDisabled();
+      await expect(checkoutPage.termsCheckbox).not.toHaveAttribute('aria-invalid', 'true');
     });
 
 
-    test('Place Order should stay disabled when billing address is missing', async ({
+    test('Place Order should highlight billing address fields when left empty', async ({
       checkoutPage,
     }) => {
       await checkoutPage.payWithCard(testCards.visa);
       await checkoutPage.acceptTerms();
 
-      // Enabled while billing = shipping (the default) ...
-      await expect(checkoutPage.placeOrderButton).toBeEnabled();
-
-      // ... and disabled again once a separate, empty billing address is required
+      // A separate, empty billing address is required once unticked from shipping
       await checkoutPage.setBillingSameAsShipping(false);
 
-      await expect(checkoutPage.placeOrderButton).toBeDisabled();
+      await checkoutPage.attemptPlaceOrder();
+
+      await expect(checkoutPage.validationToast).toBeVisible();
+      await expect(checkoutPage.billingFirstNameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(checkoutPage.billingStreet1Input).toHaveAttribute('aria-invalid', 'true');
+
+      await checkoutPage.verifyOrderNotPlaced();
     });
 
 

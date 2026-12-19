@@ -255,6 +255,11 @@ export class CartPage extends BasePage {
     }
 
     async selectEstimateRate(methodTitle: string): Promise<number> {
+        // Selecting a rate from one carrier re-collapses any other carrier's
+        // options back behind its "N options · from $X" toggle, so a carrier
+        // left collapsed by a previous selection needs re-expanding here.
+        await this.expandAllCarrierOptions();
+
         const price = await this.getEstimateRatePrice(methodTitle);
 
         // The radio input itself is visually hidden and disabled (custom-styled via its
@@ -319,12 +324,15 @@ export class CartPage extends BasePage {
             exact: true,
         }).click();
 
+        // The row disappears optimistically, but can take a few seconds to actually
+        // leave the DOM once the server confirms the removal - longer than the
+        // default assertion timeout allows for.
         await expect(
             this.mainContent.getByText(productName, { exact: true })
-        ).not.toBeVisible();
+        ).not.toBeVisible({ timeout: 15_000 });
 
-        // The row disappears optimistically; the header badge updates ~a few seconds
-        // later once the server confirms the removal.
+        // The header badge updates on the same server confirmation, ~a few seconds
+        // after the optimistic row removal.
         await expect.poll(() => this.getHeaderCartCount(), { timeout: 20_000 }).not.toBe(cartItemsBefore);
     }
 

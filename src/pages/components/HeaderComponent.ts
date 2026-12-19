@@ -9,6 +9,7 @@ export class HeaderComponent {
     readonly searchInput: Locator;
     readonly wishListLink: Locator;
     readonly cartButton: Locator;
+    readonly compareLink: Locator;
 
     constructor(private readonly page: Page) {
         // The <header> tag is nested inside a <nav> on most pages, which (per ARIA
@@ -27,6 +28,9 @@ export class HeaderComponent {
 
         // "Cart (N items)" on most pages, but /login still uses the older "Cart, N items".
         this.cartButton = this.banner.getByRole('button', { name: /^Cart,? \(?\d+ items?\)?$/ });
+
+        // "Compare products", or "Compare products (N)" once something's compared.
+        this.compareLink = this.banner.getByRole('link', { name: /^Compare products(?: \(\d+\))?$/ });
     }
 
     /** Top-level menu link, e.g. "Infusion & Low Temp Curing" (its label ends with "▾"). */
@@ -63,6 +67,23 @@ export class HeaderComponent {
         );
     }
 
+    async getCompareCount(): Promise<number> {
+        const label = await this.compareLink.getAttribute('aria-label');
+        const match = label?.match(/Compare products(?: \((\d+)\))?/);
+
+        if (!match) {
+            throw new Error(`Unable to read compare count from: ${label}`);
+        }
+
+        return Number(match[1] ?? 0);
+    }
+
+    async verifyCompareCount(count: number): Promise<void> {
+        const expected = count === 0 ? 'Compare products' : `Compare products (${count})`;
+
+        await expect(this.compareLink).toHaveAccessibleName(expected, { timeout: 15_000 });
+    }
+
     async openSearch(): Promise<void> {
         await this.searchButton.click();
 
@@ -86,10 +107,20 @@ export class HeaderComponent {
         });
     }
 
+    /**
+     * Pressing Enter no longer navigates straight to the results page - it
+     * switches the dialog's inline panel to a "Results for ..." view with this
+     * link, which is what actually navigates to /search.
+     */
+    get searchViewAllResultsLink(): Locator {
+        return this.searchDialog.getByRole('link', { name: /^See all \d+ results?$/ });
+    }
+
     async search(term: string): Promise<void> {
         await this.openSearch();
         await this.searchInput.fill(term);
         await this.searchInput.press('Enter');
+        await this.searchViewAllResultsLink.click();
     }
 }
 

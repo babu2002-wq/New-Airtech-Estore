@@ -18,7 +18,10 @@ export default defineConfig({
 
   retries: isCI ? 2 : 0,
 
-  workers: isCI ? 1 : undefined,
+  // Capped locally too: the full default (half the CPU cores) hits the live
+  // site with enough concurrent traffic to slow its responses past test
+  // timeouts (stale totals, late shipping rates, etc. - not locator bugs).
+  workers: isCI ? 1 : 3,
 
   reporter: 'html',
 

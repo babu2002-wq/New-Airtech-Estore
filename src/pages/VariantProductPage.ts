@@ -65,7 +65,8 @@ export class VariantProductPage extends BasePage {
         this.compareButton = this.main.getByRole('button', { name: /^Add(ed)? to Compare$/ });
 
         this.mainImageButton = this.main.getByRole('button', { name: /^Zoom in on/ });
-        this.imageThumbnails = this.main.getByRole('button', { name: /^Show image \d+$/ });
+        // <button role="listitem">, not an implicit "button" role.
+        this.imageThumbnails = this.main.getByRole('listitem', { name: /^Show image \d+$/ });
         this.closeZoomButton = page.getByRole('button', { name: 'Close zoomed image' });
 
         this.infoTabs = this.main.getByRole('tablist', { name: 'Product information' }).getByRole('tab');

@@ -70,17 +70,23 @@ export class ProductDetailsPage extends BasePage {
 
         // Product information
         this.breadcrumb = this.main.getByRole('navigation').first();
-        this.productName = this.main.getByRole('heading', { level: 1 });
-        this.familyName = this.productName.locator('xpath=preceding-sibling::p[1]');
+        // The <h1> is the marketing/display name (e.g. "Airflow 65R"); the
+        // model-number identifier used throughout cart/mini-cart/compare/etc.
+        // is the <p> immediately following it.
+        this.familyName = this.main.getByRole('heading', { level: 1 });
+        this.productName = this.familyName.locator('xpath=following-sibling::p[1]');
         this.productPrice = this.main.getByText(PRICE).first();
         this.unitOfMeasure = this.main.getByText(/^per /);
-        this.sku = this.main.getByText(/^SKU:/);
+        // No colon: shown as "SKU 65R120".
+        this.sku = this.main.getByText(/^SKU\b/);
         this.stockStatus = this.main.getByText(/^(In stock|Out of stock)$/i);
         this.reviewsLink = this.main.getByRole('link', { name: /No reviews yet|reviews?/i }).first();
 
         // Quantity and actions
-        this.quantityInput = this.main.getByRole('spinbutton', { name: 'quantity' });
-        this.quantityTotal = this.main.getByText(/^Total: \$/);
+        // A plain <input type="text" aria-label="Quantity">, not a spinbutton.
+        this.quantityInput = this.main.getByRole('textbox', { name: 'Quantity' });
+        // No colon after "Total" any more: <p>Total <b>$270.00</b><span>4 x $67.50</span></p>
+        this.quantityTotal = this.main.getByText(/^Total \$/);
 
         this.increaseQuantityButton = this.main.getByRole('button', {
             name: 'Increase quantity',
@@ -113,14 +119,20 @@ export class ProductDetailsPage extends BasePage {
         this.mainImageButton = this.main.getByRole('button', { name: /^Zoom in on/ });
         this.previousImageButton = this.main.getByRole('button', { name: 'Previous image' });
         this.nextImageButton = this.main.getByRole('button', { name: 'Next image' });
-        this.galleryThumbnails = this.main.getByRole('button', { name: /^Show (image|video) \d+$/ });
+        // Thumbnails are <button role="listitem">, not plain buttons.
+        this.galleryThumbnails = this.main.getByRole('listitem', { name: /^Show (image|video) \d+$/ });
         this.playVideoButton = this.main.getByRole('button', { name: /^Play video/ });
         this.videoPlayer = this.main.locator('iframe[src*="youtube"]');
         this.closeZoomButton = page.getByRole('button', { name: 'Close zoomed image' });
 
         // Specifications and documents
-        this.atAGlance = this.main.getByRole('region', { name: 'Specifications at a glance' });
-        this.documents = this.main.getByRole('region', { name: 'Downloads' });
+        // The "At a glance" widget has no landmark role or term/definition markup any
+        // more (plain label/value div pairs); scope it via its unique "Sold by" content.
+        this.atAGlance = this.main.locator('section').filter({ hasText: 'Sold by' });
+        // "Downloads" is no longer a labeled landmark. Its two links are distinguished
+        // from the Description tab's separate (http-only, known-bug) copies by ending
+        // in "PDF" in their accessible name.
+        this.documents = this.main.getByRole('link', { name: /PDF$/ });
 
         // Tabs and reviews
         this.infoTabs = this.main.getByRole('tablist', { name: 'Product information' }).getByRole('tab');
@@ -246,7 +258,7 @@ export class ProductDetailsPage extends BasePage {
     }
 
     thumbnail(name: string): Locator {
-        return this.main.getByRole('button', { name, exact: true });
+        return this.main.getByRole('listitem', { name, exact: true });
     }
 
     async openZoom(): Promise<void> {
@@ -276,6 +288,17 @@ export class ProductDetailsPage extends BasePage {
         return container
             .getByRole('term')
             .filter({ hasText: new RegExp(`^${term}$`) })
+            .locator('xpath=following-sibling::*[1]');
+    }
+
+    /**
+     * Value shown for a label in the "At a glance" widget (e.g. "Sold by" → "Each").
+     * Unlike the Specifications tab, this widget has no term/definition markup -
+     * each label/value pair is a plain pair of sibling elements.
+     */
+    glanceValue(label: string): Locator {
+        return this.atAGlance
+            .getByText(label, { exact: true })
             .locator('xpath=following-sibling::*[1]');
     }
 
@@ -309,9 +332,9 @@ export class ProductDetailsPage extends BasePage {
     async clearCart(): Promise<void> {
         await this.openMiniCart();
 
+        // Accessible name is now "Remove {product name}", not just "Remove".
         const removeButtons = this.miniCart.getByRole('button', {
-            name: 'Remove',
-            exact: true,
+            name: /^Remove/,
         });
 
         while (await removeButtons.count() > 0) {

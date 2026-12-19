@@ -1,6 +1,7 @@
 import { test, expect } from '../../src/fixtures/merge.fixture';
 import { VariantListingPage } from '../../src/pages/VariantListingPage';
 import {
+  availableVariants,
   priceRange,
   variantCategory,
   variantHash,
@@ -86,12 +87,32 @@ test.describe('Variant Product Listing (3D Printing)', () => {
           await test.step(color, async () => {
             await variantListingPage.gotoCategory(`${variantCategory.path}?pageSize=36`);
 
+            // Clicking a swatch no longer navigates by itself - it just swaps
+            // which colour is previewed on the card and updates the card's
+            // heading link href to include "#color=..." (asynchronously, a
+            // render behind the click); the heading link is what actually
+            // opens the product, so wait for its href to catch up first or
+            // the click can race the old, stale href.
             await variantListingPage.clickSwatch(product.name, color);
 
-            await expect(page).toHaveURL(new RegExp(`${product.path}${variantHash({ Color: color })}$`));
+            const headingLink = variantListingPage.cardHeadingLink(product.name);
+            const colorHash = variantHash({ Color: color });
+
+            await expect(headingLink).toHaveAttribute('href', new RegExp(`${product.path}${colorHash}$`));
+
+            await headingLink.click();
+
+            await expect(page).toHaveURL(new RegExp(`${product.path}${colorHash}$`));
             await variantProductPage.waitForOptions();
 
-            await expect.poll(() => variantProductPage.getSelection()).toEqual({ Color: color });
+            // The product page always preselects a full combination (see
+            // "Choose Options ... preselected" above): the requested Color,
+            // plus the first available Diameter/Net Weight for that colour
+            // (e.g. plaHi's Azure blue only exists as 1.75mm/2200g, not the
+            // product's overall first weight of 750g).
+            const expectedSelection = availableVariants(product).find((variant) => variant.Color === color);
+
+            await expect.poll(() => variantProductPage.getSelection()).toEqual(expectedSelection);
           });
         }
       });
@@ -99,18 +120,25 @@ test.describe('Variant Product Listing (3D Printing)', () => {
     }
 
 
-    test('Choose Options should open the product page with nothing selected', async ({
+    test('Choose Options should open the product page with the first option of each group preselected', async ({
       variantListingPage,
       variantProductPage,
       page,
     }) => {
+      // Confirmed live (both via "Choose Options" and a direct visit): the
+      // product page now defaults to the first Color/Diameter/Net Weight
+      // option rather than opening with nothing selected.
       await variantListingPage.chooseOptions(plaR.name);
 
       await expect(page).toHaveURL(new RegExp(`${plaR.path}$`));
       await variantProductPage.waitForOptions();
 
-      expect(await variantProductPage.getSelection()).toEqual({});
-      await expect(variantProductPage.cartButton).toHaveText('Select color');
+      expect(await variantProductPage.getSelection()).toEqual({
+        Color: plaR.colors[0],
+        Diameter: plaR.diameters[0],
+        'Net Weight': plaR.weights[0],
+      });
+      await expect(variantProductPage.cartButton).toHaveText('Add to cart');
     });
 
 
@@ -128,10 +156,15 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
   test.describe('Quick view', () => {
 
-    test('Quick View should offer "View full details" instead of adding to cart', async ({
+    test('Quick View should let you pick options and add a variant straight to cart', async ({
       variantListingPage,
       page,
     }) => {
+      // Confirmed live: variant Quick View is no longer a read-only preview.
+      // It now shows the same Color/Diameter/Net Weight radiogroups as the
+      // product page (first option of each preselected), a real price for
+      // that combination (not a "From $x" range), and a working Add to cart
+      // button; "Go to product" (not "View full details") links out.
       await variantListingPage.openVariantQuickView(plaR.name);
 
       const quickView = variantListingPage.quickView;
@@ -141,27 +174,39 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       // options are picked); check the heading and dialog directly instead.
       await expect(quickView.closeButton).toBeVisible();
       await expect(quickView.productName).toHaveText(cardName(plaR.name));
-      await expect(quickView.container.getByText(/^From\s*\$/)).toHaveText(`From$${priceRange(plaR).min.toFixed(2)}`);
 
-      // Quantity controls are still shown (a vestige of the simple-product
-      // modal), but there's no way to use them: no Add to Cart button exists.
-      await expect(quickView.addToCartButton).toHaveCount(0);
-      await expect(variantListingPage.quickViewDetailsLink).toHaveAttribute('href', plaR.path);
+      await expect(variantListingPage.quickViewOptionGroup('Color').getByRole('radio', {
+        name: plaR.colors[0],
+      })).toBeChecked();
+      await expect(variantListingPage.quickViewOptionGroup('Diameter').getByRole('radio', {
+        name: plaR.diameters[0],
+      })).toBeChecked();
+      await expect(variantListingPage.quickViewOptionGroup('Net Weight').getByRole('radio', {
+        name: plaR.weights[0],
+      })).toBeChecked();
 
-      await variantListingPage.quickViewDetailsLink.click();
+      await expect(quickView.price).toHaveText(`$${priceRange(plaR).min.toFixed(2)}`);
+      await expect(quickView.addToCartButton).toBeEnabled();
+      // Locale-prefixed now, e.g. "/en-us/product/...".
+      await expect(variantListingPage.quickViewGoToProductLink).toHaveAttribute('href', new RegExp(`${plaR.path}$`));
+
+      await variantListingPage.quickViewGoToProductLink.click();
 
       // Client-side navigation from the modal can take a while on a cold product page
       await expect(page).toHaveURL(new RegExp(`${plaR.path}$`), { timeout: 20_000 });
     });
 
 
-    test('Quick View should offer wish list and compare for variant products too', async ({
+    test('Quick View should not offer wish list or compare for variant products', async ({
       variantListingPage,
     }) => {
+      // Confirmed live: unlike the simple-product Quick View, the variant
+      // Quick View's footer only has "Add to cart" and "Go to product" -
+      // there is no Add to Wish List / Add to Compare button in this dialog.
       await variantListingPage.openVariantQuickView(plaR.name);
 
-      await expect(variantListingPage.quickView.addToWishListButton).toBeVisible();
-      await expect(variantListingPage.quickView.addToCompareButton).toBeVisible();
+      await expect(variantListingPage.quickView.addToWishListButton).toHaveCount(0);
+      await expect(variantListingPage.quickView.addToCompareButton).toHaveCount(0);
     });
 
   });
@@ -177,8 +222,9 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
       await expect(variantListingPage.variantCompareButton(plaR.name)).toHaveAccessibleName('Added to Compare');
       // The toast, like every other product-name display on this listing, drops
-      // the "Kimya" brand prefix.
-      await expect(variantListingPage.notification(`${cardName(plaR.name)} was added to Compare.`)).toBeVisible();
+      // the "Kimya" brand prefix. No trailing period any more - now
+      // "... was added to Compare · N product(s)".
+      await expect(variantListingPage.notification(new RegExp(`${cardName(plaR.name)} was added to Compare`))).toBeVisible();
 
       await comparePage.goto();
       await comparePage.verifyProductCount(1);
@@ -319,7 +365,8 @@ test.describe('Variant Product Listing (3D Printing)', () => {
       page,
     }) => {
       for (const [, product] of products) {
-        await expect(variantListingPage.featuredProduct(product.name)).toHaveAttribute('href', product.path);
+        // Locale-prefixed now, e.g. "/en-us/product/...".
+        await expect(variantListingPage.featuredProduct(product.name)).toHaveAttribute('href', new RegExp(`${product.path}$`));
       }
 
       await variantListingPage.featuredProduct(plaHi.name).click();
@@ -346,6 +393,10 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
       await header.searchInput.press('Enter');
 
+      // Enter no longer navigates straight to the results page - it switches
+      // the dialog to a "Results for ..." view with a "See all N results" link.
+      await header.searchViewAllResultsLink.click();
+
       await expect(page).toHaveURL(/\/search\?q=kimya/);
 
       // The search-results page uses its own card markup (a single wrapping <a>,
@@ -363,11 +414,9 @@ test.describe('Variant Product Listing (3D Printing)', () => {
 
   });
 
-  // Both of this suite's former known issues are now fixed on the live site: the
-  // compare page links to "Choose Options" instead of a failing "Add to Cart"
-  // (see "Choose Options on the compare page..." above), and variant Quick View
-  // now offers wish list and compare (see "Quick View should offer wish list and
-  // compare..." above). The remaining `test.fail()`s, under "Sorting and
-  // filtering", still reproduce.
+  // This suite's former "compare page links to a failing Add to Cart" known
+  // issue is now fixed on the live site: it links to "Choose Options" instead
+  // (see "Choose Options on the compare page..." above). The remaining
+  // `test.fail()`s, under "Sorting and filtering", still reproduce.
 
 });

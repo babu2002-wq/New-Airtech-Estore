@@ -12,7 +12,7 @@ export class VariantListingPage extends ProductListingPage {
     protected url = '/category/3d-printing';
 
     readonly variantCards: Locator;
-    readonly quickViewDetailsLink: Locator;
+    readonly quickViewGoToProductLink: Locator;
 
     constructor(page: Page) {
         super(page);
@@ -24,10 +24,15 @@ export class VariantListingPage extends ProductListingPage {
             has: page.getByRole('button', { name: /^Choose options for /i }),
         });
 
-        // Quick View for a variant product has no "Choose Options" link or cart
-        // action (no price is fixed until options are picked); "View full details"
-        // is the only way to proceed to the product page.
-        this.quickViewDetailsLink = this.quickView.container.getByRole('link', { name: 'View full details' });
+        // Quick View for a variant product now lets you pick Color/Diameter/Net
+        // Weight and add straight to cart; "Go to product" (not "View full
+        // details") is the link to the full product page.
+        this.quickViewGoToProductLink = this.quickView.container.getByRole('link', { name: 'Go to product' });
+    }
+
+    /** Radiogroup of option buttons inside the variant Quick View, e.g. optionGroup('Color'). */
+    quickViewOptionGroup(groupName: string): Locator {
+        return this.quickView.container.getByRole('radiogroup', { name: groupName });
     }
 
     /**
@@ -50,16 +55,21 @@ export class VariantListingPage extends ProductListingPage {
         return this.variantCard(productName).getByRole('button', { name: /^Choose options for /i });
     }
 
-    /** Colour swatch buttons, labelled "<product> in <colour>". */
+    /** Heading link; picks up the "#color=..." hash set by whichever swatch was last clicked. */
+    cardHeadingLink(productName: string): Locator {
+        return this.variantCard(productName).getByRole('heading').getByRole('link');
+    }
+
+    /** Colour swatch buttons, labelled "Show <product> in <colour>". */
     cardSwatches(productName: string): Locator {
         return this.variantCard(productName).getByRole('button', {
-            name: new RegExp(`^${escapeRegExp(VariantListingPage.cardName(productName))} in `),
+            name: new RegExp(`^Show ${escapeRegExp(VariantListingPage.cardName(productName))} in `),
         });
     }
 
     cardSwatch(productName: string, color: string): Locator {
         return this.variantCard(productName).getByRole('button', {
-            name: `${VariantListingPage.cardName(productName)} in ${color}`,
+            name: `Show ${VariantListingPage.cardName(productName)} in ${color}`,
             exact: true,
         });
     }
@@ -74,7 +84,7 @@ export class VariantListingPage extends ProductListingPage {
             (buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''),
         );
 
-        const prefix = `${VariantListingPage.cardName(productName)} in `;
+        const prefix = `Show ${VariantListingPage.cardName(productName)} in `;
 
         return labels.map((label) => label.replace(prefix, ''));
     }

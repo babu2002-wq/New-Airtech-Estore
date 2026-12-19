@@ -64,7 +64,10 @@ test.describe('Cart Page', () => {
 
       await cartPage.continueShoppingLink.click();
 
-      await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+      // The home page now resolves at a locale-prefixed URL ("/en-us") instead
+      // of the bare root; the link briefly passes through "/en-us/cart" before
+      // the client-side router settles there.
+      await expect(page).toHaveURL(/\/en-us$/, { timeout: 15_000 });
     });
 
   });

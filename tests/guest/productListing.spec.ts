@@ -64,7 +64,8 @@ test.describe('Product Listing Page', () => {
       await listingPage.openProduct(listingProducts.autoCouple.name);
 
       await expect(page).toHaveURL(new RegExp(`${listingProducts.autoCouple.path}$`));
-      await expect(page.locator('h1')).toHaveText(listingProducts.autoCouple.name);
+      // The product page's h1 shows the friendly family name, not the SKU.
+      await expect(page.locator('h1')).toHaveText(listingProducts.autoCouple.heading);
 
       await page.goBack();
 
@@ -133,7 +134,8 @@ test.describe('Product Listing Page', () => {
 
       // The toast auto-dismisses after a few seconds, so check it (and its
       // "View Compare" action) before the button's own (durable) state.
-      const notification = listingPage.notification(/was added to Compare\./);
+      // No trailing period any more - now "... was added to Compare · N product(s)".
+      const notification = listingPage.notification(/was added to Compare/);
       await expect(notification).toBeVisible();
       await expect(notification.locator('xpath=../..').getByRole('button', { name: 'View Compare' })).toBeVisible();
 
@@ -172,9 +174,10 @@ test.describe('Product Listing Page', () => {
       await comparePage.verifyComparePage();
       await comparePage.verifyProductCount(2);
 
+      // The compare page shows the friendly display name, not the SKU.
       expect(await comparePage.getProductNames()).toEqual([
-        listingProducts.hose.name,
-        listingProducts.wrightlonFilm.name,
+        listingProducts.hose.heading,
+        listingProducts.wrightlonFilm.heading,
       ]);
     });
 
@@ -197,7 +200,7 @@ test.describe('Product Listing Page', () => {
       expect(await quickView.getPrice()).toBe(cardPrice);
 
       await expect(quickView.availability).toHaveText('In stock');
-      await expect(quickView.quantityText).toHaveText('1');
+      await expect(quickView.quantityInput).toHaveValue('1');
       await expect(quickView.decreaseQuantityButton).toBeDisabled();
     });
 
@@ -444,6 +447,10 @@ test.describe('Product Listing Page', () => {
       await expect(header.searchSuggestion(search.expectedSuggestion)).toBeVisible();
 
       await header.searchInput.press('Enter');
+
+      // Enter no longer navigates straight to the results page - it switches
+      // the dialog to a "Results for ..." view with a "See all N results" link.
+      await header.searchViewAllResultsLink.click();
 
       await expect(page).toHaveURL(/\/search\?q=vac(%20|\+)valve/);
       await expect(listingPage.heading).toContainText(search.term);

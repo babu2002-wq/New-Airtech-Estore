@@ -12,8 +12,8 @@ export class QuickViewModal {
     readonly image: Locator;
     readonly previousImageButton: Locator;
     readonly nextImageButton: Locator;
-    /** Quantity is shown as plain text; it can only be changed via the +/- buttons. */
-    readonly quantityText: Locator;
+    /** A real spinbutton input now (was shown as plain text). */
+    readonly quantityInput: Locator;
     readonly increaseQuantityButton: Locator;
     readonly decreaseQuantityButton: Locator;
     readonly addToCartButton: Locator;
@@ -33,7 +33,7 @@ export class QuickViewModal {
         this.nextImageButton = this.container.getByRole('button', { name: 'Next image' });
         this.increaseQuantityButton = this.container.getByRole('button', { name: 'Increase quantity' });
         this.decreaseQuantityButton = this.container.getByRole('button', { name: 'Decrease quantity' });
-        this.quantityText = this.decreaseQuantityButton.locator('xpath=following-sibling::*[1]');
+        this.quantityInput = this.container.getByRole('spinbutton', { name: 'Quantity' });
         // Lowercase "cart", not exact "Add to Cart".
         this.addToCartButton = this.container.getByRole('button', { name: 'Add to cart', exact: true });
         this.addToWishListButton = this.container.getByRole('button', { name: 'Add to Wish List' });
@@ -65,13 +65,13 @@ export class QuickViewModal {
     }
 
     async setQuantity(quantity: number): Promise<void> {
-        const current = Number(await this.quantityText.textContent());
+        const current = Number(await this.quantityInput.inputValue());
 
         // One click per step, waiting for the display each time so clicks don't race the re-render
         for (let value = current + 1; value <= quantity; value++) {
             await this.increaseQuantityButton.click();
 
-            await expect(this.quantityText).toHaveText(String(value));
+            await expect(this.quantityInput).toHaveValue(String(value));
         }
     }
 

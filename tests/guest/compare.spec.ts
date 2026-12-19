@@ -12,7 +12,8 @@ test.describe('Compare Page', () => {
 
     await comparePage.verifyComparePage();
     await expect(comparePage.emptyMessage).toBeVisible();
-    await expect(comparePage.discoverProductsLink).toBeVisible();
+    await expect(comparePage.browseProductsLink).toBeVisible();
+    await comparePage.header.verifyCompareCount(0);
   });
 
 
@@ -21,9 +22,13 @@ test.describe('Compare Page', () => {
     test.beforeEach(async ({ listingPage, comparePage }) => {
       await listingPage.gotoCategory(listingCategory.path);
 
-      for (const product of [hose, wrightlonFilm]) {
+      for (const [index, product] of [hose, wrightlonFilm].entries()) {
         await listingPage.toggleCompare(product.name);
         await expect(listingPage.compareButton(product.name)).toHaveAccessibleName('Added to Compare');
+
+        // The navbar's Compare icon now carries a count, the same way the
+        // cart icon does, and increments as each product is added.
+        await listingPage.header.verifyCompareCount(index + 1);
       }
 
       await comparePage.goto();
@@ -34,9 +39,11 @@ test.describe('Compare Page', () => {
     test('Compare table should list both products with their attributes', async ({
       comparePage,
     }) => {
-      expect(await comparePage.getProductNames()).toEqual([hose.name, wrightlonFilm.name]);
+      // getProductNames() reads the friendly display heading, not the SKU-style "name".
+      expect(await comparePage.getProductNames()).toEqual([hose.heading, wrightlonFilm.heading]);
 
-      for (const attribute of ['Price', 'Availability', 'SKU', 'Net Weight', 'Description']) {
+      // Sentence case now, like every other redesigned label - "Net weight", not "Net Weight".
+      for (const attribute of ['Price', 'Availability', 'SKU', 'Net weight', 'Description']) {
         const values = await comparePage.getAttributeValues(attribute);
 
         expect(values, `${attribute} row`).toHaveLength(2);
@@ -65,7 +72,8 @@ test.describe('Compare Page', () => {
       await comparePage.removeProduct(wrightlonFilm.name);
 
       await comparePage.verifyProductCount(1);
-      expect(await comparePage.getProductNames()).toEqual([hose.name]);
+      expect(await comparePage.getProductNames()).toEqual([hose.heading]);
+      await comparePage.header.verifyCompareCount(1);
     });
 
 
@@ -75,7 +83,8 @@ test.describe('Compare Page', () => {
       await comparePage.clearAll();
 
       await expect(comparePage.compareTable).not.toBeVisible();
-      await expect(comparePage.discoverProductsLink).toBeVisible();
+      await expect(comparePage.browseProductsLink).toBeVisible();
+      await comparePage.header.verifyCompareCount(0);
     });
 
 

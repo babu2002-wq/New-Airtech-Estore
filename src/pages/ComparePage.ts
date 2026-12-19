@@ -1,6 +1,6 @@
 import { expect, Locator, Page } from '@playwright/test';
 import { BasePage } from './BasePage';
-import { HeaderComponent } from './components/HeaderComponent';
+import { escapeRegExp, HeaderComponent } from './components/HeaderComponent';
 import { MiniCartComponent } from './components/MiniCartComponent';
 
 export class ComparePage extends BasePage {
@@ -15,7 +15,7 @@ export class ComparePage extends BasePage {
     readonly compareTable: Locator;
     readonly productCountHeader: Locator;
     readonly emptyMessage: Locator;
-    readonly discoverProductsLink: Locator;
+    readonly browseProductsLink: Locator;
 
     constructor(page: Page) {
         super(page);
@@ -25,12 +25,17 @@ export class ComparePage extends BasePage {
 
         const main = page.getByRole('main');
 
-        this.heading = main.getByRole('heading', { name: 'Compare Products', level: 1 });
-        this.clearAllButton = main.getByRole('button', { name: 'Clear All', exact: true });
+        // "Compare products" when empty, or "Compare products N" with a count once
+        // something's compared (lower-case "products" now, unlike the old title case).
+        this.heading = main.getByRole('heading', { name: /^Compare products/, level: 1 });
+        // Lower-case "all" now, not "Clear All".
+        this.clearAllButton = main.getByRole('button', { name: 'Clear all', exact: true });
         this.compareTable = main.getByRole('table');
         this.productCountHeader = this.compareTable.getByRole('rowheader').first();
-        this.emptyMessage = main.getByText('You have no products to compare.', { exact: true });
-        this.discoverProductsLink = main.getByRole('link', { name: 'Discover Products →' });
+        this.emptyMessage = main.getByText('No products to compare yet', { exact: true });
+        // "Discover Products ->" is gone; the empty state now links to the 3D
+        // Printing category instead of a generic discovery page.
+        this.browseProductsLink = main.getByRole('link', { name: 'Browse products' });
     }
 
     async verifyComparePage(): Promise<void> {
@@ -62,8 +67,9 @@ export class ComparePage extends BasePage {
     }
 
     async addToCart(productName: string): Promise<void> {
+        // Lower-case "cart" now, not "Add to Cart".
         await this.productColumn(productName)
-            .getByRole('button', { name: 'Add to Cart', exact: true })
+            .getByRole('button', { name: 'Add to cart', exact: true })
             .click();
     }
 
@@ -73,20 +79,40 @@ export class ComparePage extends BasePage {
         await expect(this.emptyMessage).toBeVisible();
     }
 
-    /** Cell values of an attribute row (e.g. "Price", "SKU") in column order. */
+    /**
+     * Cell values of an attribute row (e.g. "Price", "SKU") in column order.
+     * Scoped to the same product-column count as getProductNames(), so the
+     * trailing "Add a product" placeholder slot's empty cell isn't included.
+     */
     async getAttributeValues(attribute: string): Promise<string[]> {
+        // Rows whose values differ across the compared products now append a
+        // hidden "Differs" badge to the rowheader's accessible name (e.g.
+        // "Price Differs"), so match it as a prefix, not an exact name.
         const row = this.compareTable.getByRole('row').filter({
-            has: this.page.getByRole('rowheader', { name: attribute, exact: true }),
+            has: this.page.getByRole('rowheader', { name: new RegExp(`^${escapeRegExp(attribute)}( Differs)?$`) }),
         });
 
-        return (await row.getByRole('cell').allTextContents()).map((value) => value.trim());
+        const productCount = await this.compareTable.getByRole('row').first()
+            .getByRole('cell')
+            .filter({ has: this.page.getByRole('button', { name: /^Remove /i }) })
+            .count();
+
+        const values = await row.getByRole('cell').allTextContents();
+
+        return values.slice(0, productCount).map((value) => value.trim());
     }
 
-    /** Product names in column order. */
+    /**
+     * Product names (the friendly display name, not the SKU) in column order.
+     * Scoped to cells with a "Remove ... from compare" button so the trailing
+     * "Add a product" placeholder slot isn't picked up as a product.
+     */
     async getProductNames(): Promise<string[]> {
-        const firstRow = this.compareTable.getByRole('row').first();
+        const productCells = this.compareTable.getByRole('row').first()
+            .getByRole('cell')
+            .filter({ has: this.page.getByRole('button', { name: /^Remove /i }) });
 
-        return (await firstRow.getByRole('cell').getByRole('link').filter({ hasText: /\S/ }).allTextContents())
+        return (await productCells.getByRole('link').filter({ hasText: /\S/ }).allTextContents())
             .map((name) => name.trim());
     }
 }
